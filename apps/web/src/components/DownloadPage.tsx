@@ -1,12 +1,91 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Download, Smartphone } from 'lucide-react';
 import { CatatankuAppIcon } from './CatatankuAppIcon';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { SuccessPopup } from './KawaiiPopups';
 
+const RELEASES_LIST_API =
+  'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
+const FALLBACK_VERSION = '2.0.1';
+const FALLBACK_APK_NAME = 'catatanku-id-v2.0.1.apk';
+const FALLBACK_APK_URL =
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.1/catatanku-id-v2.0.1.apk';
+
+function parseSemverScore(raw: string): number {
+  const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!match) return 0;
+  return parseInt(match[1], 10) * 10000 + parseInt(match[2], 10) * 100 + parseInt(match[3], 10);
+}
+
 export function DownloadPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [notif, setNotif] = useState<string | null>(null);
+  const [latestInfo, setLatestInfo] = useState({
+    version: FALLBACK_VERSION,
+    fileName: FALLBACK_APK_NAME,
+    downloadUrl: FALLBACK_APK_URL,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(RELEASES_LIST_API, { headers: { Accept: 'application/vnd.github+json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          list: Array<{
+            draft?: boolean;
+            tag_name?: string;
+            name?: string;
+            assets?: Array<{ name?: string; browser_download_url?: string }>;
+          }> | null,
+        ) => {
+          if (cancelled || !Array.isArray(list)) return;
+          const ranked = list
+            .filter((r) => !r.draft)
+            .map((r) => {
+              const assets = Array.isArray(r.assets) ? r.assets : [];
+              const preferredApk =
+                assets.find(
+                  (a) =>
+                    typeof a.name === 'string' &&
+                    a.name.toLowerCase().includes('catatanku-id-v') &&
+                    a.name.toLowerCase().endsWith('.apk') &&
+                    a.browser_download_url,
+                ) ||
+                assets.find(
+                  (a) =>
+                    typeof a.name === 'string' &&
+                    a.name.toLowerCase().endsWith('.apk') &&
+                    a.browser_download_url,
+                );
+              const verText = r.tag_name || r.name || preferredApk?.name || '';
+              const score = parseSemverScore(verText);
+              const verMatch = verText.match(/v?(\d+\.\d+\.\d+)/i);
+              return {
+                score,
+                version: verMatch ? verMatch[1] : FALLBACK_VERSION,
+                fileName: preferredApk?.name || FALLBACK_APK_NAME,
+                downloadUrl: preferredApk?.browser_download_url || '',
+              };
+            })
+            .filter((item) => item.score > 0 && item.downloadUrl)
+            .sort((a, b) => b.score - a.score);
+
+          if (ranked.length > 0 && ranked[0].score >= parseSemverScore(FALLBACK_VERSION)) {
+            setLatestInfo({
+              version: ranked[0].version,
+              fileName: ranked[0].fileName,
+              downloadUrl: ranked[0].downloadUrl,
+            });
+          }
+        },
+      )
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] text-[#1E3A5F] py-8 px-4">
@@ -36,7 +115,7 @@ export function DownloadPage() {
             Download <span className="text-pink-500">Catatan ID</span>
           </h1>
           <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-bold text-[#0369A1]">
-            v2.0.1 • Android & Web
+            v{latestInfo.version} • Android & Web
           </span>
           <p className="text-xs sm:text-sm text-slate-500 mt-2 max-w-md mx-auto leading-relaxed">
             Aplikasi pencatat keuangan pribadi bertema pastel lucu untuk HP Android & Desktop. Catat pengeluaran & pemasukanmu kurang dari 10 detik!
@@ -87,10 +166,10 @@ export function DownloadPage() {
           onConfirm={() => {
             setConfirmOpen(false);
             const a = document.createElement('a');
-            a.href = 'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.1.apk';
-            a.download = 'catatanku-id-v2.0.1.apk';
+            a.href = latestInfo.downloadUrl;
+            a.download = latestInfo.fileName;
             a.click();
-            setNotif('Mengunduh catatanku-id-v2.0.1.apk...');
+            setNotif(`Mengunduh ${latestInfo.fileName}...`);
           }}
           onCancel={() => setConfirmOpen(false)}
         />

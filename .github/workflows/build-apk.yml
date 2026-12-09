@@ -63,7 +63,12 @@ jobs:
             - Ekspor laporan CSV dan Excel (.xlsx) langsung ke folder Download Android
             - Perbaikan penyimpanan pencatatan persisten lintas reload & perangkat
             - Ikon notifikasi monokrom Catatanku ID (ic_stat_catatanku) dan suara custom/TTS
-          make_latest: true
+          make_latest: "true"
           files: |
             catatanku-id-v2.0.1.apk
             catatan-id.apk
+
+      - name: Mark v2.0.1 as Latest Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit v2.0.1 --latest

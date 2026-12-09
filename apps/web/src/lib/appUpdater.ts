@@ -14,10 +14,10 @@ export const CURRENT_APP_VERSION_CODE = 3;
 export const UPDATE_PROGRESS_NOTIF_ID = 950;
 
 const SKIPPED_VERSION_STORAGE_KEY = 'catatku_skipped_update_version_code_v1';
-const LATEST_RELEASE_API =
-  'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest';
+const RELEASES_LIST_API =
+  'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
 const DEFAULT_APK_FALLBACK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.1.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.1/catatanku-id-v2.0.1.apk';
 
 export interface AppVersionInfo {
   versionName: string;
@@ -200,43 +200,73 @@ async function fetchReleaseFromApi(): Promise<ReleaseUpdateInfo | null> {
 
 async function fetchReleaseFromGithub(): Promise<ReleaseUpdateInfo | null> {
   try {
-    const res = await fetch(LATEST_RELEASE_API, {
+    const res = await fetch(RELEASES_LIST_API, {
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as {
+    const releases = (await res.json()) as Array<{
+      draft?: boolean;
+      prerelease?: boolean;
       tag_name?: string;
       name?: string;
       body?: string;
       published_at?: string;
       assets?: Array<{ name?: string; browser_download_url?: string }>;
-    };
+    }>;
 
-    const assets = Array.isArray(data.assets) ? data.assets : [];
-    const apkAsset = assets.find(
-      (a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk') && a.browser_download_url,
-    );
+    if (!Array.isArray(releases)) return null;
 
-    const detectedVersion =
-      extractSemver(data.tag_name || '') ||
-      extractSemver(data.name || '') ||
-      extractSemver(apkAsset?.name || '');
+    let best: ReleaseUpdateInfo | null = null;
+    for (const data of releases) {
+      if (data.draft || data.prerelease) continue;
+      const assets = Array.isArray(data.assets) ? data.assets : [];
+      const apkAsset =
+        assets.find(
+          (a) =>
+            typeof a.name === 'string' &&
+            a.name.toLowerCase().includes('catatanku-id-v') &&
+            a.name.toLowerCase().endsWith('.apk') &&
+            a.browser_download_url,
+        ) ||
+        assets.find(
+          (a) =>
+            typeof a.name === 'string' &&
+            a.name.toLowerCase().endsWith('.apk') &&
+            a.browser_download_url,
+        );
 
-    if (!detectedVersion) return null;
+      const detectedVersion =
+        extractSemver(data.tag_name || '') ||
+        extractSemver(data.name || '') ||
+        extractSemver(apkAsset?.name || '');
 
-    const explicitCode = parseVersionCodeFromText(data.body || '');
-    const versionCode = deriveVersionCode(detectedVersion, explicitCode);
-    const apkUrl = apkAsset?.browser_download_url || DEFAULT_APK_FALLBACK_URL;
+      if (!detectedVersion) continue;
 
-    return {
-      versionName: detectedVersion,
-      versionCode,
-      tagName: data.tag_name || `v${detectedVersion}`,
-      apkUrl,
-      fileName: `catatanku-id-v${detectedVersion}.apk`,
-      changelog: sanitizeChangelogLines(data.body),
-      publishedAt: data.published_at,
-    };
+      const explicitCode = parseVersionCodeFromText(data.body || '');
+      const versionCode = deriveVersionCode(detectedVersion, explicitCode);
+      const apkUrl = apkAsset?.browser_download_url || DEFAULT_APK_FALLBACK_URL;
+
+      const candidate: ReleaseUpdateInfo = {
+        versionName: detectedVersion,
+        versionCode,
+        tagName: data.tag_name || `v${detectedVersion}`,
+        apkUrl,
+        fileName: `catatanku-id-v${detectedVersion}.apk`,
+        changelog: sanitizeChangelogLines(data.body),
+        publishedAt: data.published_at,
+      };
+
+      if (
+        !best ||
+        compareSemver(candidate.versionName, best.versionName) > 0 ||
+        (compareSemver(candidate.versionName, best.versionName) === 0 &&
+          candidate.versionCode > best.versionCode)
+      ) {
+        best = candidate;
+      }
+    }
+
+    return best;
   } catch {
     return null;
   }
