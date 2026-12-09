@@ -8,15 +8,9 @@ export const INITIAL_WALLETS: Wallet[] = [
 
 export const INITIAL_TRANSACTIONS: Transaction[] = [];
 
-export const INITIAL_BUDGETS: Budget[] = [
-  { id: 'b-1', category: 'Makan & Minum', limit: 1000000, accent: 'sky' },
-  { id: 'b-2', category: 'Transportasi', limit: 300000, accent: 'pink' },
-];
+export const INITIAL_BUDGETS: Budget[] = [];
 
-export const INITIAL_GOALS: SavingsGoal[] = [
-  { id: 'g-1', name: 'Dana Darurat', target: 10000000, current: 4500000 },
-  { id: 'g-2', name: 'Laptop Baru', target: 15000000, current: 3200000 },
-];
+export const INITIAL_GOALS: SavingsGoal[] = [];
 
 export const INITIAL_DEBTS: DebtItem[] = [];
 

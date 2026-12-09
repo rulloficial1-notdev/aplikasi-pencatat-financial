@@ -132,13 +132,19 @@ export function App() {
     localStorage.setItem('catatku_debts_v3', JSON.stringify(debts));
   }, [debts]);
   const [goals, setGoals] = useState(() => {
-    const saved = localStorage.getItem('catatku_goals_v2');
+    const saved = localStorage.getItem('catatku_goals_v3');
     return saved ? JSON.parse(saved) : INITIAL_GOALS;
   });
   useEffect(() => {
-    localStorage.setItem('catatku_goals_v2', JSON.stringify(goals));
+    localStorage.setItem('catatku_goals_v3', JSON.stringify(goals));
   }, [goals]);
-  const [budgets] = useState(INITIAL_BUDGETS);
+  const [budgets, setBudgets] = useState<typeof INITIAL_BUDGETS>(() => {
+    const saved = localStorage.getItem('catatku_budgets_v3');
+    return saved ? JSON.parse(saved) : INITIAL_BUDGETS;
+  });
+  useEffect(() => {
+    localStorage.setItem('catatku_budgets_v3', JSON.stringify(budgets));
+  }, [budgets]);
 
   const [showBanner, setShowBanner] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -714,29 +720,53 @@ export function App() {
                 </div>
 
                 <div className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-4">
-                  <h3 className="font-bold text-slate-800">Anggaran Bulan Ini</h3>
-                  {budgets.map((b) => {
-                    const spent = b.id === 'b-1' ? 420000 : 230000;
-                    const pct = Math.min(100, Math.round((spent / b.limit) * 100));
-                    return (
-                      <div key={b.id} className="space-y-1.5">
-                        <div className="flex justify-between text-xs font-medium">
-                          <span className="text-slate-600">{b.category}</span>
-                          <span className="text-slate-500 tabular-nums">
-                            {formatRupiah(spent)} / {formatRupiah(b.limit)}
-                          </span>
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-[#1E3A5F]">Anggaran Bulan Ini</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBudgets((prev) => [
+                          ...prev,
+                          { id: 'b-' + Date.now(), category: 'Makan & Minum', limit: 500000, accent: prev.length % 2 === 0 ? 'sky' : 'pink' },
+                        ]);
+                        setSaveNotif('Anggaran baru ditambahkan!');
+                      }}
+                      className="text-xs font-bold text-[#0369A1] bg-[#EBF5FF] px-2.5 py-1 rounded-full border border-[#B8E0F6]"
+                    >
+                      + Tambah
+                    </button>
+                  </div>
+                  {budgets.length === 0 ? (
+                    <div className="text-center py-4">
+                      <p className="text-xs font-semibold text-slate-500">Belum ada anggaran bulan ini.</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">Klik + Tambah untuk mulai mengatur batas belanja!</p>
+                    </div>
+                  ) : (
+                    budgets.map((b) => {
+                      const spent = transactions
+                        .filter((t) => t.type === 'expense' && t.category === b.category)
+                        .reduce((a, c) => a + c.amount, 0);
+                      const pct = Math.min(100, Math.round((spent / b.limit) * 100));
+                      return (
+                        <div key={b.id} className="space-y-1.5">
+                          <div className="flex justify-between text-xs font-medium">
+                            <span className="text-slate-600">{b.category}</span>
+                            <span className="text-slate-500 tabular-nums">
+                              {formatRupiah(spent)} / {formatRupiah(b.limit)}
+                            </span>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                b.accent === 'sky' ? 'bg-sky-300' : 'bg-pink-300'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              b.accent === 'sky' ? 'bg-sky-300' : 'bg-pink-300'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               </section>
             </>
