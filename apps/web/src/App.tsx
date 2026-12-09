@@ -39,6 +39,7 @@ import { ErrorPopupModal, SuccessPopup } from './components/KawaiiPopups';
 import { DashboardSkeleton } from './components/DashboardSkeleton';
 import { WelcomeUserModal } from './components/WelcomeUserModal';
 import { AdminPortal } from './components/AdminPortal';
+import { DownloadPage } from './components/DownloadPage';
 import {
   formatHariTanggal,
   formatNominalInput,
@@ -58,6 +59,9 @@ type Tab = 'home' | 'reports' | 'wallets' | 'goals';
 export function App() {
   if (window.location.pathname.startsWith('/admin')) {
     return <AdminPortal />;
+  }
+  if (window.location.pathname.startsWith('/download')) {
+    return <DownloadPage />;
   }
 
   const [user, setUser] = useState<User | null>(null);

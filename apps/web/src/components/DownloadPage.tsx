@@ -1,0 +1,95 @@
+import { useState } from 'react';
+import { ArrowLeft, CheckCircle2, Download, Smartphone } from 'lucide-react';
+import { CatatankuAppIcon } from './CatatankuAppIcon';
+import { ConfirmActionModal } from './ConfirmActionModal';
+import { SuccessPopup } from './KawaiiPopups';
+
+export function DownloadPage() {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [notif, setNotif] = useState<string | null>(null);
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] text-[#1E3A5F] py-8 px-4">
+      <div className="max-w-2xl mx-auto space-y-6 animate-[fadeInUp_0.35s_ease-out]">
+        <a
+          href="/"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F] hover:bg-[#EBF5FF] transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Kembali ke Aplikasi
+        </a>
+
+        {/* Hero Card */}
+        <div className="relative bg-white rounded-3xl p-6 sm:p-8 border-2 border-[#1E3A5F] shadow-xl text-center overflow-hidden">
+          <svg className="absolute -top-2 -left-3 w-24 opacity-70 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
+            <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#E0F2FE" stroke="#1E3A5F" strokeWidth="2.5" strokeLinejoin="round" />
+          </svg>
+          <svg className="absolute -top-2 -right-3 w-24 opacity-70 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
+            <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#FCE7F3" stroke="#1E3A5F" strokeWidth="2.5" strokeLinejoin="round" />
+          </svg>
+
+          <div className="flex justify-center mb-3 relative z-10">
+            <CatatankuAppIcon className="w-20 h-20" title="Logo Catatan ID" />
+          </div>
+
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            Download <span className="text-pink-500">Catatan ID</span>
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-2 max-w-md mx-auto leading-relaxed">
+            Aplikasi pencatat keuangan pribadi bertema pastel lucu untuk HP Android & Desktop. Catat pengeluaran & pemasukanmu kurang dari 10 detik!
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="w-full py-3.5 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs sm:text-sm transition border-b-4 border-pink-400 inline-flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              Unduh APK Android
+            </button>
+            <a
+              href="/"
+              className="w-full py-3.5 px-4 rounded-2xl bg-[#EBF5FF] hover:bg-sky-200 text-[#1E3A5F] font-bold text-xs sm:text-sm transition border-2 border-[#B8E0F6] inline-flex items-center justify-center gap-2"
+            >
+              <Smartphone className="w-4 h-4" />
+              Buka Versi Web / PWA
+            </a>
+          </div>
+        </div>
+
+        {/* Highlights */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            { title: 'Catat < 10 Detik', desc: 'Pintasan 1x tap & format titik ribuan otomatis.', bg: 'bg-[#EBF5FF] border-[#B8E0F6]' },
+            { title: 'Pengingat Pagi', desc: 'Ringkasan saldo & pengeluaran setiap pagi.', bg: 'bg-[#FFF0F6] border-[#FFB7D5]' },
+            { title: 'Aman & Rapi', desc: 'Login Firebase Auth + ekspor laporan CSV.', bg: 'bg-[#FFF9E6] border-amber-200' },
+          ].map((item) => (
+            <div key={item.title} className={`p-4 rounded-3xl border-2 ${item.bg} space-y-1`}>
+              <div className="flex items-center gap-1.5 font-extrabold text-xs">
+                <CheckCircle2 className="w-4 h-4 text-[#0369A1]" />
+                <span>{item.title}</span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">{item.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {confirmOpen && (
+        <ConfirmActionModal
+          title="Unduh APK Catatan ID?"
+          description="File APK Android siap dipasang di HP Android kamu (aktifkan izin sumber tidak dikenal jika diminta)."
+          confirmLabel="Setujui"
+          onConfirm={() => {
+            setConfirmOpen(false);
+            setNotif('APK Catatan ID siap! Build dari apps/web/android dengan gradlew assembleDebug.');
+          }}
+          onCancel={() => setConfirmOpen(false)}
+        />
+      )}
+
+      {notif && <SuccessPopup message={notif} onClose={() => setNotif(null)} />}
+    </div>
+  );
+}
