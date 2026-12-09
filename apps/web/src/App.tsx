@@ -196,6 +196,12 @@ export function App() {
   const [undoTx, setUndoTx] = useState<Transaction | null>(null);
 
   useEffect(() => {
+    if (!user && !guestMode) return;
+    const name = profileName || user?.displayName || 'Kak';
+    scheduleDailyLocalNotifications(name, morningTime);
+  }, [user, guestMode]);
+
+  useEffect(() => {
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('button, a, select')) {
@@ -1611,7 +1617,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Pengaturan Dompet</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v1.0.0</p>
                 </div>
               </div>
               <button
