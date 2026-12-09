@@ -87,10 +87,10 @@ export function DownloadPage() {
           onConfirm={() => {
             setConfirmOpen(false);
             const a = document.createElement('a');
-            a.href = 'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatan-id.apk';
-            a.download = 'Catatan-ID.apk';
+            a.href = 'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatan-id-v2.0.0.apk';
+            a.download = 'catatan-id-v2.0.0.apk';
             a.click();
-            setNotif('Mengunduh Catatan-ID.apk...');
+            setNotif('Mengunduh catatan-id-v2.0.0.apk...');
           }}
           onCancel={() => setConfirmOpen(false)}
         />

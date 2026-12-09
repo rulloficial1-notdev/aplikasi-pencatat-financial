@@ -48,7 +48,7 @@ jobs:
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Prepare Release APK
-        run: cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id.apk
+        run: cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id-v2.0.0.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
@@ -56,4 +56,4 @@ jobs:
           tag_name: latest
           name: Catatanku ID Latest APK
           make_latest: true
-          files: catatan-id.apk
+          files: catatan-id-v2.0.0.apk
