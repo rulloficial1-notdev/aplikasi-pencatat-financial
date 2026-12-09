@@ -28,7 +28,7 @@ import {
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
-import { requestNotificationPermission } from './lib/notifications';
+import { requestNotificationPermission, scheduleDailyLocalNotifications } from './lib/notifications';
 import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import { AuthScreen } from './components/AuthScreen';
 import { RemotionLoadingScreen } from './components/RemotionLoadingScreen';
@@ -318,6 +318,8 @@ export function App() {
   }
 
   async function handleEnablePush() {
+    const name = profileName || user?.displayName || 'Kak';
+    await scheduleDailyLocalNotifications(name, morningTime);
     const res = await requestNotificationPermission();
     setNotifModalOpen(false);
     if (res.granted) {
