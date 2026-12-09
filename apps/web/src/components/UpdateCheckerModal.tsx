@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '2.0.0';
 const LATEST_RELEASE_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest';
 const LATEST_APK_URL =
