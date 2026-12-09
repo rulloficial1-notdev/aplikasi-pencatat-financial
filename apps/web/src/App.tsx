@@ -30,7 +30,11 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
-import { requestNotificationPermission, scheduleDailyLocalNotifications } from './lib/notifications';
+import {
+  requestNotificationPermission,
+  scheduleDailyLocalNotifications,
+  sendTestNotification,
+} from './lib/notifications';
 import { apiClient } from './lib/apiClient';
 import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import { AuthScreen } from './components/AuthScreen';
@@ -215,6 +219,21 @@ export function App() {
   useEffect(() => {
     if (!user && !guestMode) return;
     const name = profileName || user?.displayName || 'Kak';
+    requestNotificationPermission()
+      .then((res) => {
+        if (res.granted && res.token) {
+          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+          return apiClient
+            .registerFcmToken({
+              token: res.token,
+              timezone,
+              reminderTime: morningTime,
+              userName: name,
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
     scheduleDailyLocalNotifications(name, morningTime);
   }, [user, guestMode]);
 
@@ -1828,14 +1847,15 @@ export function App() {
                     setConfirmAction(null);
                     const res = await requestNotificationPermission();
                     if (res.granted) {
-                      new Notification('Catatanku ID — Ringkasan', {
-                        body: `Halo ${name}, pengeluaran hari ini ${formatRupiah(totalExpense)}, sisa saldo kamu ${formatRupiah(totalBalance)}, dan piutang aktif ${formatRupiah(totalPiutang)}.`,
-                        icon: '/app-icon.svg',
-                        tag: `morning-summary-${new Date().toISOString().slice(0, 10)}`,
-                      });
-                      setSaveNotif('Tes notifikasi berhasil dikirim!');
+                      const body = `Halo ${name}, pengeluaran hari ini ${formatRupiah(totalExpense)}, sisa saldo kamu ${formatRupiah(totalBalance)}, dan piutang aktif ${formatRupiah(totalPiutang)}.`;
+                      const sent = await sendTestNotification('Catatanku ID — Ringkasan', body);
+                      if (sent) {
+                        setSaveNotif('Tes notifikasi berhasil dikirim!');
+                      } else {
+                        setErrorNotif('Gagal mengirim tes notifikasi.');
+                      }
                     } else {
-                      setErrorNotif(res.error || 'Izin notifikasi belum aktif di browser.');
+                      setErrorNotif(res.error || 'Izin notifikasi belum aktif.');
                     }
                   },
                 });

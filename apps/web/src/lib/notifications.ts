@@ -7,8 +7,16 @@ import { getFirebaseMessaging } from './firebase';
 const DAILY_CHANNEL_ID = 'catatanku_daily';
 const PUSH_CHANNEL_ID = 'catatanku_push';
 
+function isNativeCapacitor(): boolean {
+  return (
+    Capacitor.isNativePlatform() ||
+    Capacitor.getPlatform() === 'android' ||
+    Capacitor.getPlatform() === 'ios'
+  );
+}
+
 async function ensureAndroidChannels() {
-  if (!Capacitor.isNativePlatform()) return;
+  if (!isNativeCapacitor()) return;
   try {
     await LocalNotifications.createChannel({
       id: DAILY_CHANNEL_ID,
@@ -36,6 +44,7 @@ async function ensureAndroidChannels() {
 }
 
 export async function scheduleDailyLocalNotifications(userName: string, morningTime = '07:00') {
+  if (!isNativeCapacitor()) return false;
   try {
     await ensureAndroidChannels();
     const perm = await LocalNotifications.requestPermissions();
@@ -63,6 +72,41 @@ export async function scheduleDailyLocalNotifications(userName: string, morningT
   } catch {
     return false;
   }
+}
+
+export async function sendTestNotification(title: string, body: string): Promise<boolean> {
+  if (isNativeCapacitor()) {
+    try {
+      await ensureAndroidChannels();
+      const perm = await LocalNotifications.requestPermissions();
+      if (perm.display !== 'granted') return false;
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: Math.floor((Date.now() % 900000) + 1000),
+            title,
+            body,
+            channelId: DAILY_CHANNEL_ID,
+            sound: 'default',
+            schedule: { at: new Date(Date.now() + 500) },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if ('Notification' in window && Notification.permission === 'granted') {
+    new Notification(title, {
+      body,
+      icon: '/app-icon.svg',
+      tag: `morning-summary-${new Date().toISOString().slice(0, 10)}`,
+    });
+    return true;
+  }
+  return false;
 }
 
 function registerNativePushToken(): Promise<string | null> {
@@ -98,17 +142,24 @@ export async function requestNotificationPermission(): Promise<{
   token: string | null;
   error?: string;
 }> {
-  if (Capacitor.isNativePlatform()) {
+  if (isNativeCapacitor()) {
     await ensureAndroidChannels();
-    const pushPerm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));
-    const localPerm = await LocalNotifications.requestPermissions().catch(() => ({ display: 'denied' as const }));
+    const pushPerm = await PushNotifications.requestPermissions().catch(() => ({
+      receive: 'denied' as const,
+    }));
+    const localPerm =
+      pushPerm.receive === 'granted'
+        ? { display: 'granted' as const }
+        : await LocalNotifications.requestPermissions().catch(() => ({
+            display: 'denied' as const,
+          }));
 
     const granted = pushPerm.receive === 'granted' || localPerm.display === 'granted';
     if (!granted) {
       return {
         granted: false,
         token: null,
-        error: 'Izin notifikasi belum diaktifkan di perangkat Android.',
+        error: 'Izin notifikasi belum diaktifkan. Aktifkan izin Notifikasi di Pengaturan Aplikasi Android.',
       };
     }
 
@@ -138,7 +189,7 @@ export async function requestNotificationPermission(): Promise<{
 }
 
 export async function listenForegroundMessages(onPayload: (title: string, body: string) => void) {
-  if (Capacitor.isNativePlatform()) {
+  if (isNativeCapacitor()) {
     const handle = await PushNotifications.addListener('pushNotificationReceived', (notification) => {
       const title = notification.title || 'Catatanku ID';
       const body = notification.body || 'Pengingat harian mencatat keuangan!';
