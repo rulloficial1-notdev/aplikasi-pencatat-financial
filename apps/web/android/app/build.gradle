@@ -11,7 +11,7 @@ android {
     namespace = "id.catatanku.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "id.catatanku.app"
+        applicationId "com.catatanku.id"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"

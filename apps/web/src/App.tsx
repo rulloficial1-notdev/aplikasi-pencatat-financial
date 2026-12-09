@@ -26,6 +26,8 @@ import {
   TrendingDown,
 } from 'lucide-react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
 import { requestNotificationPermission, scheduleDailyLocalNotifications } from './lib/notifications';
@@ -38,6 +40,7 @@ import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { ErrorPopupModal, SuccessPopup } from './components/KawaiiPopups';
 import { DashboardSkeleton } from './components/DashboardSkeleton';
 import { WelcomeUserModal } from './components/WelcomeUserModal';
+import { UpdateCheckerModal } from './components/UpdateCheckerModal';
 import { AdminPortal } from './components/AdminPortal';
 import { DownloadPage } from './components/DownloadPage';
 import {
@@ -87,6 +90,19 @@ export function App() {
         return u;
       });
       setUser(u);
+      if (u) {
+        setDoc(
+          doc(db, 'users', u.uid),
+          {
+            name: u.displayName || u.email?.split('@')[0] || 'Pengguna',
+            email: u.email || '-',
+            active: true,
+            lastActive: new Date().toISOString().slice(0, 10),
+            updatedAt: Date.now(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
       authLoaded = true;
       if (minTimeElapsed) setAuthReady(true);
     });
@@ -1703,6 +1719,8 @@ export function App() {
           </div>
         </div>
       )}
+
+      <UpdateCheckerModal />
 
       {/* Cute Welcome User Popup (with Cat, Flowers, Heart & Iced Matcha) */}
       {welcomeOpen && (

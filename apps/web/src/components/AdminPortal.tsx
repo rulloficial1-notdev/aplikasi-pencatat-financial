@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { collection, getDocs, addDoc, query, orderBy, limit } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import {
   Activity,
   Bell,
@@ -38,7 +40,7 @@ interface AdminUserItem {
   lastActive: string;
 }
 
-const INITIAL_ADMIN_USERS: AdminUserItem[] = [
+export const INITIAL_ADMIN_USERS: AdminUserItem[] = [
   { id: 'u-1', name: 'Nadia Putri', email: 'nadia@catatanku.id', active: true, walletsCount: 3, fcmEnabled: true, lastActive: '2026-12-09' },
   { id: 'u-2', name: 'Raka Pratama', email: 'raka@catatanku.id', active: true, walletsCount: 2, fcmEnabled: true, lastActive: '2026-12-09' },
   { id: 'u-3', name: 'Dina Sari', email: 'dina@catatanku.id', active: false, walletsCount: 1, fcmEnabled: false, lastActive: '2026-12-05' },
@@ -68,7 +70,58 @@ export function AdminPortal() {
   const [showPass, setShowPass] = useState(false);
 
   // Users & Inspector
-  const [users, setUsers] = useState<AdminUserItem[]>(INITIAL_ADMIN_USERS);
+  const [users, setUsers] = useState<AdminUserItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDocs(collection(db, 'users'))
+      .then((snap) => {
+        if (cancelled) return;
+        const loaded: AdminUserItem[] = snap.docs.map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return {
+            id: d.id,
+            name: String(data.name || data.displayName || 'Pengguna'),
+            email: String(data.email || '-'),
+            status: data.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+            active: data.active !== false && data.status !== 'Nonaktif',
+            walletsCount: Number(data.walletsCount ?? 0),
+            fcmEnabled: Boolean(data.fcmToken || data.fcmEnabled || data.fcmActive),
+            lastActive: String(data.lastActive || new Date().toISOString().slice(0, 10)),
+            wallets: Array.isArray(data.wallets) ? data.wallets : [],
+            transactions: Array.isArray(data.transactions) ? data.transactions : [],
+            targets: Array.isArray(data.targets) ? data.targets : [],
+            debts: Array.isArray(data.debts) ? data.debts : [],
+          };
+        });
+        setUsers(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setErrorMsg('Gagal memuat data user dari Firestore. Periksa izin Firestore Rules.');
+        }
+      });
+
+    getDocs(query(collection(db, 'admin_broadcasts'), orderBy('createdAt', 'desc'), limit(20)))
+      .then((snap) => {
+        if (cancelled || snap.empty) return;
+        const loaded = snap.docs.map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            target: String(data.target || 'Semua User'),
+            date: String(data.date || new Date().toISOString().slice(0, 10)),
+          };
+        });
+        setBroadcastHistory(loaded);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'active' | 'inactive' | 'fcm'>('all');
   const [inspectedUser, setInspectedUser] = useState<AdminUserItem | null>(null);
@@ -83,7 +136,8 @@ export function AdminPortal() {
   const [reminderHour, setReminderHour] = useState('20:00');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
-  const [broadcastTarget, setBroadcastTarget] = useState<'all' | 'fcm'>('all');
+  const [broadcastTarget, setBroadcastTarget] = useState<'all' | 'fcm' | 'user'>('all');
+  const [selectedBroadcastUserId, setSelectedBroadcastUserId] = useState<string>('');
   const [broadcastHistory, setBroadcastHistory] = useState([
     { id: 'b-1', title: 'Yuk Catat Hari Ini!', target: 'Semua User', date: '2026-12-09' },
   ]);
@@ -678,19 +732,41 @@ export function AdminPortal() {
                       setErrorMsg('Judul dan pesan notifikasi wajib diisi!');
                       return;
                     }
+                    const targetUser =
+                      broadcastTarget === 'user'
+                        ? users.find((u) => u.id === selectedBroadcastUserId) ?? users[0]
+                        : null;
+                    if (broadcastTarget === 'user' && !targetUser) {
+                      setErrorMsg('Pilih user tujuan terlebih dahulu.');
+                      return;
+                    }
+                    const targetLabel =
+                      broadcastTarget === 'all'
+                        ? 'Semua User'
+                        : broadcastTarget === 'fcm'
+                          ? 'FCM Aktif'
+                          : `User: ${targetUser?.name ?? 'Terpilih'}`;
                     setConfirmState({
-                      title: 'Kirim Notifikasi ke Semua User?',
+                      title:
+                        broadcastTarget === 'user'
+                          ? `Kirim Notifikasi ke ${targetUser?.name}?`
+                          : 'Kirim Notifikasi ke Semua User?',
                       description: `"${broadcastTitle.trim()}" — ${broadcastBody.trim()}`,
                       onConfirm: () => {
-                        setBroadcastHistory((prev) => [
-                          {
-                            id: 'b-' + Date.now(),
-                            title: broadcastTitle.trim(),
-                            target: broadcastTarget === 'all' ? 'Semua User' : 'FCM Aktif',
-                            date: new Date().toISOString().slice(0, 10),
-                          },
-                          ...prev,
-                        ]);
+                        const newEntry = {
+                          id: 'b-' + Date.now(),
+                          title: broadcastTitle.trim(),
+                          target: targetLabel,
+                          date: new Date().toISOString().slice(0, 10),
+                        };
+                        addDoc(collection(db, 'admin_broadcasts'), {
+                          ...newEntry,
+                          body: broadcastBody.trim(),
+                          targetType: broadcastTarget,
+                          targetUserId: targetUser?.id ?? null,
+                          createdAt: Date.now(),
+                        }).catch(() => {});
+                        setBroadcastHistory((prev) => [newEntry, ...prev]);
                         setBroadcastTitle('');
                         setBroadcastBody('');
                         setConfirmState(null);
@@ -719,12 +795,26 @@ export function AdminPortal() {
                   />
                   <select
                     value={broadcastTarget}
-                    onChange={(e) => setBroadcastTarget(e.target.value as 'all' | 'fcm')}
+                    onChange={(e) => setBroadcastTarget(e.target.value as 'all' | 'fcm' | 'user')}
                     className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold"
                   >
                     <option value="all">Target: Semua User</option>
                     <option value="fcm">Target: User dengan Token FCM Aktif</option>
+                    <option value="user">Target: Pilih User Tertentu</option>
                   </select>
+                  {broadcastTarget === 'user' && (
+                    <select
+                      value={selectedBroadcastUserId || users[0]?.id || ''}
+                      onChange={(e) => setSelectedBroadcastUserId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-2xl bg-[#FFF9E6] border border-[#1E3A5F]/30 text-xs font-semibold text-[#1E3A5F]"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.email})
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   <div className="p-3 rounded-2xl bg-[#FFF9E6] border border-amber-200 space-y-1">
                     <p className="text-[10px] font-bold text-amber-900/70 uppercase">Pratinjau Notifikasi User</p>

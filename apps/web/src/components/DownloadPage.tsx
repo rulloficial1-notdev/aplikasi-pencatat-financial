@@ -36,7 +36,7 @@ export function DownloadPage() {
             Download <span className="text-pink-500">Catatan ID</span>
           </h1>
           <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-bold text-[#0369A1]">
-            v1.0.0 • Android & Web
+            v1.0.1 • Android & Web
           </span>
           <p className="text-xs sm:text-sm text-slate-500 mt-2 max-w-md mx-auto leading-relaxed">
             Aplikasi pencatat keuangan pribadi bertema pastel lucu untuk HP Android & Desktop. Catat pengeluaran & pemasukanmu kurang dari 10 detik!
