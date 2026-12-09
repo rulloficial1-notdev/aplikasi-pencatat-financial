@@ -31,6 +31,7 @@ import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
 import { requestNotificationPermission, scheduleDailyLocalNotifications } from './lib/notifications';
+import { apiClient } from './lib/apiClient';
 import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import { AuthScreen } from './components/AuthScreen';
 import { RemotionLoadingScreen } from './components/RemotionLoadingScreen';
@@ -341,8 +342,19 @@ export function App() {
 
   async function handleEnablePush() {
     const name = profileName || user?.displayName || 'Kak';
-    await scheduleDailyLocalNotifications(name, morningTime);
     const res = await requestNotificationPermission();
+    await scheduleDailyLocalNotifications(name, morningTime);
+    if (res.granted && res.token) {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+      await apiClient
+        .registerFcmToken({
+          token: res.token,
+          timezone,
+          reminderTime: morningTime,
+          userName: name,
+        })
+        .catch(() => {});
+    }
     setNotifModalOpen(false);
     if (res.granted) {
       setSaveNotif('Notifikasi pengingat harian aktif!');

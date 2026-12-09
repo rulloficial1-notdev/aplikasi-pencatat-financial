@@ -1,9 +1,43 @@
-import { getToken, onMessage } from 'firebase/messaging';
+import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { getToken, onMessage } from 'firebase/messaging';
 import { getFirebaseMessaging } from './firebase';
+
+const DAILY_CHANNEL_ID = 'catatanku_daily';
+const PUSH_CHANNEL_ID = 'catatanku_push';
+
+async function ensureAndroidChannels() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: DAILY_CHANNEL_ID,
+      name: 'Pengingat Harian Catatanku',
+      description: 'Notifikasi pengingat harian mencatat keuangan',
+      importance: 4,
+      sound: 'default',
+      vibration: true,
+    });
+  } catch {
+    // Ignore on platforms/versions without channel support
+  }
+  try {
+    await PushNotifications.createChannel({
+      id: PUSH_CHANNEL_ID,
+      name: 'Notifikasi Catatanku ID',
+      description: 'Notifikasi push dan pengumuman dari Catatanku ID',
+      importance: 4,
+      sound: 'default',
+      vibration: true,
+    });
+  } catch {
+    // Ignore on platforms/versions without channel support
+  }
+}
 
 export async function scheduleDailyLocalNotifications(userName: string, morningTime = '07:00') {
   try {
+    await ensureAndroidChannels();
     const perm = await LocalNotifications.requestPermissions();
     if (perm.display !== 'granted') return false;
 
@@ -17,15 +51,11 @@ export async function scheduleDailyLocalNotifications(userName: string, morningT
       notifications: [
         {
           id: 101,
-          title: 'Catatanku ID — Ringkasan Pagi',
-          body: `Halo ${name}, yuk cek sisa saldo dan pengeluaranmu pagi ini!`,
-          schedule: { on: { hour: morningHour, minute: morningMin }, repeats: true },
-        },
-        {
-          id: 102,
           title: 'Catatanku ID — Pengingat Harian',
-          body: `Udah mencatat hari ini, ${name}? Yuk catat pengeluaran atau pemasukanmu biar rapi.`,
-          schedule: { on: { hour: 20, minute: 0 }, repeats: true },
+          body: `Halo ${name}, yuk catat pemasukan dan pengeluaranmu hari ini!`,
+          channelId: DAILY_CHANNEL_ID,
+          sound: 'default',
+          schedule: { on: { hour: morningHour, minute: morningMin }, repeats: true },
         },
       ],
     });
@@ -35,11 +65,57 @@ export async function scheduleDailyLocalNotifications(userName: string, morningT
   }
 }
 
+function registerNativePushToken(): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (token: string | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(token);
+    };
+
+    const timer = setTimeout(() => finish(null), 8000);
+
+    PushNotifications.addListener('registration', (token) => {
+      clearTimeout(timer);
+      finish(token.value || null);
+    }).catch(() => {});
+
+    PushNotifications.addListener('registrationError', () => {
+      clearTimeout(timer);
+      finish(null);
+    }).catch(() => {});
+
+    PushNotifications.register().catch(() => {
+      clearTimeout(timer);
+      finish(null);
+    });
+  });
+}
+
 export async function requestNotificationPermission(): Promise<{
   granted: boolean;
   token: string | null;
   error?: string;
 }> {
+  if (Capacitor.isNativePlatform()) {
+    await ensureAndroidChannels();
+    const pushPerm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));
+    const localPerm = await LocalNotifications.requestPermissions().catch(() => ({ display: 'denied' as const }));
+
+    const granted = pushPerm.receive === 'granted' || localPerm.display === 'granted';
+    if (!granted) {
+      return {
+        granted: false,
+        token: null,
+        error: 'Izin notifikasi belum diaktifkan di perangkat Android.',
+      };
+    }
+
+    const token = pushPerm.receive === 'granted' ? await registerNativePushToken() : null;
+    return { granted: true, token };
+  }
+
   if (!('Notification' in window)) {
     return { granted: false, token: null, error: 'Browser ini tidak mendukung notifikasi.' };
   }
@@ -62,6 +138,17 @@ export async function requestNotificationPermission(): Promise<{
 }
 
 export async function listenForegroundMessages(onPayload: (title: string, body: string) => void) {
+  if (Capacitor.isNativePlatform()) {
+    const handle = await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+      const title = notification.title || 'Catatanku ID';
+      const body = notification.body || 'Pengingat harian mencatat keuangan!';
+      onPayload(title, body);
+    });
+    return () => {
+      handle.remove().catch(() => {});
+    };
+  }
+
   const messaging = await getFirebaseMessaging();
   if (!messaging) return () => {};
   return onMessage(messaging, (payload) => {
