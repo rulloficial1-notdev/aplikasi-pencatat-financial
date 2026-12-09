@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -43,3 +46,14 @@ jobs:
         with:
           name: Catatanku-ID-debug-apk
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Prepare Release APK
+        run: cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id.apk
+
+      - name: Update Latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Catatanku ID Latest APK
+          make_latest: true
+          files: catatan-id.apk
