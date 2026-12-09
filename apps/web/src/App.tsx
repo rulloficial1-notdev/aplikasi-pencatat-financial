@@ -393,8 +393,11 @@ export function App() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 md:pl-60 pb-24 md:pb-10 pt-16">
-        <header className="fixed top-0 inset-x-0 md:left-60 z-30 bg-white/95 backdrop-blur-md border-b border-sky-100">
+      <div className="flex-1 md:pl-60 pb-24 md:pb-10 pt-[calc(4rem+env(safe-area-inset-top))]">
+        <header
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+          className="fixed top-0 inset-x-0 md:left-60 z-30 bg-white/95 backdrop-blur-md border-b border-sky-100"
+        >
           <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
             <button
               type="button"
@@ -1107,7 +1110,10 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t-2 border-[#B8E0F6] rounded-t-3xl px-3 py-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(184,224,246,0.35)]">
+      <nav
+        style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
+        className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t-2 border-[#B8E0F6] rounded-t-3xl px-3 pt-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(184,224,246,0.35)]"
+      >
         <button
           onClick={() => switchTab('home')}
           className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] transition ${
