@@ -83,7 +83,11 @@ export function DownloadPage() {
           confirmLabel="Setujui"
           onConfirm={() => {
             setConfirmOpen(false);
-            setNotif('APK Catatan ID siap! Build dari apps/web/android dengan gradlew assembleDebug.');
+            const a = document.createElement('a');
+            a.href = '/catatan-id.apk';
+            a.download = 'Catatan-ID.apk';
+            a.click();
+            setNotif('Mengunduh Catatan-ID.apk...');
           }}
           onCancel={() => setConfirmOpen(false)}
         />
