@@ -1,13 +1,101 @@
-import { Capacitor } from '@capacitor/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { getToken, onMessage } from 'firebase/messaging';
 import { getFirebaseMessaging } from './firebase';
+import {
+  fetchAdminNotificationConfig,
+  loadAdminNotificationConfigLocal,
+  playAudioDataUrl,
+  renderNotificationTemplate,
+  type AdminTemplateSlot,
+} from './adminNotificationConfig';
 
-const DAILY_CHANNEL_ID = 'catatanku_daily';
-const PUSH_CHANNEL_ID = 'catatanku_push';
+export type NotificationSoundMode = 'tts' | 'standard';
+export type ReminderPeriod = 'pagi' | 'siang' | 'sore' | 'tes';
 
-function isNativeCapacitor(): boolean {
+export interface NotificationPreferences {
+  soundMode: NotificationSoundMode;
+  ttsEnabled: boolean;
+  ttsRate: number;
+  ttsVolume: number;
+  morningEnabled: boolean;
+  morningTime: string;
+  afternoonEnabled: boolean;
+  afternoonTime: string;
+  eveningEnabled: boolean;
+  eveningTime: string;
+  includeExpense: boolean;
+  includeBalance: boolean;
+  includeDebts: boolean;
+  includeGoals: boolean;
+  greetingTemplate: string;
+}
+
+export interface FinancialSummarySnapshot {
+  userName: string;
+  todayExpense: number;
+  todayIncome: number;
+  totalExpense: number;
+  totalIncome: number;
+  totalBalance: number;
+  activeDebtTotal: number;
+  activeReceivableTotal: number;
+  overdueDebtCount: number;
+  budgetUsedPercent: number;
+  activeGoalCount: number;
+}
+
+export const NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v2';
+
+export const CHANNEL_TTS_SILENT = 'catatanku_tts_silent';
+export const CHANNEL_STANDARD_SOUND = 'catatanku_standard_sound';
+export const CHANNEL_PUSH_SILENT = 'catatanku_push_silent';
+
+const LEGACY_NOTIF_IDS = [101, 102];
+export const MORNING_NOTIF_ID = 201;
+export const AFTERNOON_NOTIF_ID = 202;
+export const EVENING_NOTIF_ID = 203;
+export const TEST_NOTIF_ID = 901;
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  soundMode: 'tts',
+  ttsEnabled: true,
+  ttsRate: 1.0,
+  ttsVolume: 1.0,
+  morningEnabled: true,
+  morningTime: '07:00',
+  afternoonEnabled: true,
+  afternoonTime: '12:30',
+  eveningEnabled: true,
+  eveningTime: '17:30',
+  includeExpense: true,
+  includeBalance: true,
+  includeDebts: true,
+  includeGoals: true,
+  greetingTemplate: 'Halo {nama}, ini ringkasan keuangan {waktu} kamu.',
+};
+
+interface CatatankuTtsPluginInterface {
+  speak(options: {
+    text: string;
+    rate?: number;
+    volume?: number;
+    lang?: string;
+  }): Promise<{ spoken: boolean }>;
+  stop(): Promise<{ stopped: boolean }>;
+  ensureNotificationChannels(): Promise<{ ok: boolean }>;
+}
+
+const CatatankuTts = registerPlugin<CatatankuTtsPluginInterface>('CatatankuTts');
+
+let lastSpokenSignature = '';
+let lastSpokenAt = 0;
+let lastDeliveredSignature = '';
+let lastDeliveredAt = 0;
+let isSendingTestNotif = false;
+
+export function isNativeCapacitor(): boolean {
   return (
     Capacitor.isNativePlatform() ||
     Capacitor.getPlatform() === 'android' ||
@@ -15,98 +103,523 @@ function isNativeCapacitor(): boolean {
   );
 }
 
-async function ensureAndroidChannels() {
+export function loadNotificationPreferences(): NotificationPreferences {
+  try {
+    const raw = localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_NOTIFICATION_PREFS };
+    const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
+    return {
+      ...DEFAULT_NOTIFICATION_PREFS,
+      ...parsed,
+      soundMode: parsed.soundMode === 'standard' ? 'standard' : 'tts',
+      ttsRate:
+        typeof parsed.ttsRate === 'number' && Number.isFinite(parsed.ttsRate)
+          ? Math.max(0.7, Math.min(1.4, parsed.ttsRate))
+          : DEFAULT_NOTIFICATION_PREFS.ttsRate,
+      ttsVolume:
+        typeof parsed.ttsVolume === 'number' && Number.isFinite(parsed.ttsVolume)
+          ? Math.max(0.2, Math.min(1.0, parsed.ttsVolume))
+          : DEFAULT_NOTIFICATION_PREFS.ttsVolume,
+      greetingTemplate:
+        typeof parsed.greetingTemplate === 'string' && parsed.greetingTemplate.trim()
+          ? parsed.greetingTemplate
+          : DEFAULT_NOTIFICATION_PREFS.greetingTemplate,
+    };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFS };
+  }
+}
+
+export function saveNotificationPreferences(prefs: NotificationPreferences): void {
+  try {
+    localStorage.setItem(NOTIFICATION_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function formatRupiahCompact(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  return `Rp ${safe.toLocaleString('id-ID')}`;
+}
+
+function normalizeTextForIndonesianTts(text: string): string {
+  return text
+    .replace(/Rp\s*([0-9.,]+)/gi, (_match, num: string) => `${num.replace(/\./g, '')} rupiah`)
+    .replace(/\s*[-—•]\s*/g, ', ')
+    .replace(/\n+/g, '. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildNotificationContent(
+  period: ReminderPeriod,
+  snapshot: FinancialSummarySnapshot,
+  prefs: NotificationPreferences,
+): {
+  title: string;
+  body: string;
+  largeBody: string;
+  summaryText: string;
+  speechText: string;
+} {
+  const name = snapshot.userName.trim() || 'Kak';
+  const periodLabel =
+    period === 'pagi'
+      ? 'pagi'
+      : period === 'siang'
+        ? 'siang'
+        : period === 'sore'
+          ? 'sore'
+          : 'hari ini';
+  const periodTitle =
+    period === 'pagi'
+      ? 'Ringkasan Pagi'
+      : period === 'siang'
+        ? 'Ringkasan Siang'
+        : period === 'sore'
+          ? 'Ringkasan Sore'
+          : 'Ringkasan Keuangan';
+
+  const expenseValue = snapshot.todayExpense > 0 ? snapshot.todayExpense : snapshot.totalExpense;
+  const expenseFormatted = formatRupiahCompact(expenseValue);
+  const balanceFormatted = formatRupiahCompact(snapshot.totalBalance);
+  const receivableFormatted = formatRupiahCompact(snapshot.activeReceivableTotal);
+
+  let adminTitle: string | null = null;
+  let adminRenderedBody: string | null = null;
+  try {
+    const adminCfg = loadAdminNotificationConfigLocal();
+    const slot: AdminTemplateSlot = period === 'tes' ? 'broadcast' : period;
+    const tpl = adminCfg.templates?.[slot];
+    if (tpl?.title) {
+      adminTitle = tpl.title;
+    }
+    if (tpl?.body) {
+      adminRenderedBody = renderNotificationTemplate(tpl.body, {
+        nama: name,
+        pengeluaran_hari_ini: expenseFormatted,
+        sisa_saldo: balanceFormatted,
+        piutang: receivableFormatted,
+        waktu: periodLabel,
+      });
+    }
+  } catch {
+    // Safe fallback to local defaults
+  }
+
+  const hasCustomUserGreeting =
+    prefs.greetingTemplate.trim() &&
+    prefs.greetingTemplate.trim() !== DEFAULT_NOTIFICATION_PREFS.greetingTemplate;
+  const template = prefs.greetingTemplate.trim() || DEFAULT_NOTIFICATION_PREFS.greetingTemplate;
+  const greeting = hasCustomUserGreeting
+    ? template.replace(/\{nama\}/gi, name).replace(/\{waktu\}/gi, periodLabel)
+    : adminRenderedBody || template.replace(/\{nama\}/gi, name).replace(/\{waktu\}/gi, periodLabel);
+
+  const shortParts: string[] = [];
+  const detailLines: string[] = [greeting];
+
+  if (prefs.includeExpense) {
+    const expenseLabel = snapshot.todayExpense > 0 ? 'pengeluaran hari ini' : 'total pengeluaran';
+    shortParts.push(`${expenseLabel} ${expenseFormatted}`);
+    detailLines.push(`Pengeluaran: ${expenseFormatted}`);
+  }
+
+  if (prefs.includeBalance) {
+    shortParts.push(`sisa saldo ${balanceFormatted}`);
+    detailLines.push(
+      `Pemasukan: ${formatRupiahCompact(snapshot.totalIncome)} | Sisa saldo: ${balanceFormatted}`,
+    );
+  }
+
+  if (prefs.includeDebts) {
+    shortParts.push(`piutang ${receivableFormatted}`);
+    const debtSuffix =
+      snapshot.overdueDebtCount > 0 ? ` (${snapshot.overdueDebtCount} perlu perhatian)` : '';
+    detailLines.push(
+      `Utang aktif: ${formatRupiahCompact(snapshot.activeDebtTotal)} | Piutang aktif: ${receivableFormatted}${debtSuffix}`,
+    );
+  }
+
+  if (prefs.includeGoals) {
+    detailLines.push(
+      `Anggaran terpakai: ${Math.round(snapshot.budgetUsedPercent)}% | Target aktif: ${snapshot.activeGoalCount} target`,
+    );
+  }
+
+  if (shortParts.length === 0) {
+    shortParts.push(`sisa saldo ${balanceFormatted}`);
+  }
+
+  const title = adminTitle || `Catatanku ID - ${periodTitle}`;
+  const body = `Halo ${name}, ${shortParts.join(', ')}.`;
+  const largeBody = detailLines.join('\n');
+  const summaryText = `${periodTitle} Catatanku ID`;
+  const speechText = `${title}. ${detailLines.join('. ')}`;
+
+  return { title, body, largeBody, summaryText, speechText };
+}
+
+export async function syncAdminNotificationConfig(): Promise<void> {
+  try {
+    await fetchAdminNotificationConfig();
+  } catch {
+    // Never crash user app if remote config is unreachable
+  }
+}
+
+async function playConfiguredNotificationAudio(
+  speechText: string,
+  prefs: NotificationPreferences,
+): Promise<void> {
+  try {
+    const adminCfg = loadAdminNotificationConfigLocal();
+    if (adminCfg.activeSoundMode === 'custom_audio' && adminCfg.activeAudioId) {
+      const audio = adminCfg.audios.find((a) => a.id === adminCfg.activeAudioId);
+      if (audio?.dataUrl) {
+        const played = await playAudioDataUrl(audio.dataUrl, prefs.ttsVolume);
+        if (played) return;
+      }
+    }
+  } catch {
+    // Fallback to TTS below
+  }
+
+  if (prefs.ttsEnabled || prefs.soundMode === 'tts') {
+    await speakNotificationText(speechText, {
+      rate: prefs.ttsRate,
+      volume: prefs.ttsVolume,
+      lang: 'id-ID',
+    });
+  }
+}
+
+export async function ensureAndroidChannels(): Promise<void> {
   if (!isNativeCapacitor()) return;
+
+  // Prefer native Android channel creation so TTS channel uses setSound(null, null) cleanly
+  try {
+    await CatatankuTts.ensureNotificationChannels();
+  } catch {
+    // Fall back to Capacitor plugin channel creation below
+  }
+
   try {
     await LocalNotifications.createChannel({
-      id: DAILY_CHANNEL_ID,
-      name: 'Pengingat Harian Catatanku',
-      description: 'Notifikasi pengingat harian mencatat keuangan',
+      id: CHANNEL_TTS_SILENT,
+      name: 'Pengingat Suara Bacaan (TTS)',
+      description: 'Notifikasi pengingat tanpa bunyi ting bawaan agar dibacakan oleh suara TTS',
+      importance: 4,
+      vibration: true,
+    });
+  } catch {
+    // Ignore if unsupported
+  }
+
+  try {
+    await LocalNotifications.createChannel({
+      id: CHANNEL_STANDARD_SOUND,
+      name: 'Pengingat Suara Standar',
+      description: 'Notifikasi pengingat Catatanku ID dengan suara notifikasi standar',
       importance: 4,
       sound: 'default',
       vibration: true,
     });
   } catch {
-    // Ignore on platforms/versions without channel support
+    // Ignore if unsupported
   }
+
   try {
     await PushNotifications.createChannel({
-      id: PUSH_CHANNEL_ID,
-      name: 'Notifikasi Catatanku ID',
-      description: 'Notifikasi push dan pengumuman dari Catatanku ID',
+      id: CHANNEL_PUSH_SILENT,
+      name: 'Notifikasi Push (Mode TTS)',
+      description: 'Notifikasi push Catatanku ID tanpa bunyi ting bawaan',
       importance: 4,
-      sound: 'default',
       vibration: true,
     });
   } catch {
-    // Ignore on platforms/versions without channel support
+    // Ignore if unsupported
   }
 }
 
-export async function scheduleDailyLocalNotifications(userName: string, morningTime = '07:00') {
-  if (!isNativeCapacitor()) return false;
-  try {
-    await ensureAndroidChannels();
-    const perm = await LocalNotifications.requestPermissions();
-    if (perm.display !== 'granted') return false;
+export async function stopNotificationSpeech(): Promise<void> {
+  if (isNativeCapacitor()) {
+    await CatatankuTts.stop().catch(() => {});
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore web speech cancel errors
+    }
+  }
+}
 
-    const [hourStr, minStr] = morningTime.split(':');
-    const morningHour = parseInt(hourStr || '7', 10);
-    const morningMin = parseInt(minStr || '0', 10);
-    const name = userName.trim() || 'Kak';
+export async function speakNotificationText(
+  text: string,
+  options?: { rate?: number; volume?: number; lang?: string; force?: boolean },
+): Promise<boolean> {
+  const cleanText = normalizeTextForIndonesianTts(text);
+  if (!cleanText) return false;
 
-    await LocalNotifications.cancel({ notifications: [{ id: 101 }, { id: 102 }] }).catch(() => {});
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: 101,
-          title: 'Catatanku ID — Pengingat Harian',
-          body: `Halo ${name}, yuk catat pemasukan dan pengeluaranmu hari ini!`,
-          channelId: DAILY_CHANNEL_ID,
-          sound: 'default',
-          schedule: { on: { hour: morningHour, minute: morningMin }, repeats: true },
-        },
-      ],
-    });
-    return true;
-  } catch {
+  const now = Date.now();
+  if (!options?.force && cleanText === lastSpokenSignature && now - lastSpokenAt < 4000) {
     return false;
   }
-}
+  lastSpokenSignature = cleanText;
+  lastSpokenAt = now;
 
-export async function sendTestNotification(title: string, body: string): Promise<boolean> {
+  const rate = Math.max(0.7, Math.min(1.4, options?.rate ?? 1.0));
+  const volume = Math.max(0.2, Math.min(1.0, options?.volume ?? 1.0));
+  const lang = options?.lang || 'id-ID';
+
   if (isNativeCapacitor()) {
     try {
-      await ensureAndroidChannels();
-      const perm = await LocalNotifications.requestPermissions();
-      if (perm.display !== 'granted') return false;
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: Math.floor((Date.now() % 900000) + 1000),
-            title,
-            body,
-            channelId: DAILY_CHANNEL_ID,
-            sound: 'default',
-            schedule: { at: new Date(Date.now() + 500) },
-          },
-        ],
-      });
+      const res = await CatatankuTts.speak({ text: cleanText, rate, volume, lang });
+      if (res?.spoken) return true;
+    } catch {
+      // Fallback to Web Speech API below
+    }
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = lang;
+      utterance.rate = rate;
+      utterance.volume = volume;
+      const voices = window.speechSynthesis.getVoices();
+      const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+      if (idVoice) {
+        utterance.voice = idVoice;
+      }
+      window.speechSynthesis.speak(utterance);
       return true;
     } catch {
       return false;
     }
   }
 
-  if ('Notification' in window && Notification.permission === 'granted') {
-    new Notification(title, {
-      body,
-      icon: '/app-icon.svg',
-      tag: `morning-summary-${new Date().toISOString().slice(0, 10)}`,
-    });
-    return true;
-  }
   return false;
+}
+
+function parseTime(timeStr: string, fallbackHour: number, fallbackMinute: number) {
+  const [hStr, mStr] = (timeStr || '').split(':');
+  const hour = Number.parseInt(hStr || '', 10);
+  const minute = Number.parseInt(mStr || '', 10);
+  return {
+    hour: Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : fallbackHour,
+    minute: Number.isFinite(minute) && minute >= 0 && minute <= 59 ? minute : fallbackMinute,
+  };
+}
+
+export async function scheduleDailyLocalNotifications(
+  snapshotOrUserName: FinancialSummarySnapshot | string,
+  prefsOrMorningTime?: NotificationPreferences | string,
+  promptPermission = false,
+): Promise<boolean> {
+  if (!isNativeCapacitor()) return false;
+
+  const prefs: NotificationPreferences =
+    typeof prefsOrMorningTime === 'object' && prefsOrMorningTime !== null
+      ? prefsOrMorningTime
+      : {
+          ...loadNotificationPreferences(),
+          morningTime:
+            typeof prefsOrMorningTime === 'string'
+              ? prefsOrMorningTime
+              : loadNotificationPreferences().morningTime,
+        };
+
+  const snapshot: FinancialSummarySnapshot =
+    typeof snapshotOrUserName === 'string'
+      ? {
+          userName: snapshotOrUserName,
+          todayExpense: 0,
+          todayIncome: 0,
+          totalExpense: 0,
+          totalIncome: 0,
+          totalBalance: 0,
+          activeDebtTotal: 0,
+          activeReceivableTotal: 0,
+          overdueDebtCount: 0,
+          budgetUsedPercent: 0,
+          activeGoalCount: 0,
+        }
+      : snapshotOrUserName;
+
+  try {
+    await ensureAndroidChannels();
+
+    const perm = promptPermission
+      ? await LocalNotifications.requestPermissions()
+      : await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return false;
+
+    await LocalNotifications.cancel({
+      notifications: [
+        ...LEGACY_NOTIF_IDS.map((id) => ({ id })),
+        { id: MORNING_NOTIF_ID },
+        { id: AFTERNOON_NOTIF_ID },
+        { id: EVENING_NOTIF_ID },
+      ],
+    }).catch(() => {});
+
+    const useSilentChannel = prefs.soundMode === 'tts';
+    const channelId = useSilentChannel ? CHANNEL_TTS_SILENT : CHANNEL_STANDARD_SOUND;
+
+    const notificationsToSchedule: LocalNotificationSchema[] = [];
+
+    const slots: Array<{
+      enabled: boolean;
+      id: number;
+      period: ReminderPeriod;
+      time: string;
+      defaultHour: number;
+      defaultMinute: number;
+    }> = [
+      {
+        enabled: prefs.morningEnabled,
+        id: MORNING_NOTIF_ID,
+        period: 'pagi',
+        time: prefs.morningTime,
+        defaultHour: 7,
+        defaultMinute: 0,
+      },
+      {
+        enabled: prefs.afternoonEnabled,
+        id: AFTERNOON_NOTIF_ID,
+        period: 'siang',
+        time: prefs.afternoonTime,
+        defaultHour: 12,
+        defaultMinute: 30,
+      },
+      {
+        enabled: prefs.eveningEnabled,
+        id: EVENING_NOTIF_ID,
+        period: 'sore',
+        time: prefs.eveningTime,
+        defaultHour: 17,
+        defaultMinute: 30,
+      },
+    ];
+
+    for (const slot of slots) {
+      if (!slot.enabled) continue;
+      const { hour, minute } = parseTime(slot.time, slot.defaultHour, slot.defaultMinute);
+      const content = buildNotificationContent(slot.period, snapshot, prefs);
+      const item: LocalNotificationSchema = {
+        id: slot.id,
+        title: content.title,
+        body: content.body,
+        largeBody: content.largeBody,
+        summaryText: content.summaryText,
+        channelId,
+        extra: {
+          period: slot.period,
+          speechText: content.speechText,
+          soundMode: prefs.soundMode,
+        },
+        schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
+      };
+      if (!useSilentChannel) {
+        item.sound = 'default';
+      }
+      notificationsToSchedule.push(item);
+    }
+
+    if (notificationsToSchedule.length > 0) {
+      await LocalNotifications.schedule({ notifications: notificationsToSchedule });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendTestNotification(
+  title: string,
+  body: string,
+  options?: {
+    largeBody?: string;
+    summaryText?: string;
+    speechText?: string;
+    prefs?: NotificationPreferences;
+  },
+): Promise<boolean> {
+  if (isSendingTestNotif) return false;
+  isSendingTestNotif = true;
+
+  const prefs = options?.prefs ?? loadNotificationPreferences();
+  const largeBody = options?.largeBody || body;
+  const summaryText = options?.summaryText || 'Tes Ringkasan Catatanku ID';
+  const speechText = options?.speechText || `${title}. ${largeBody}`;
+  const useSilentChannel = prefs.soundMode === 'tts';
+  const shouldSpeak = prefs.ttsEnabled || prefs.soundMode === 'tts';
+
+  try {
+    if (isNativeCapacitor()) {
+      await ensureAndroidChannels();
+      const perm = await LocalNotifications.requestPermissions();
+      if (perm.display !== 'granted') return false;
+
+      // Cancel previous test notification ID so repeated taps never stack/overlap
+      await LocalNotifications.cancel({ notifications: [{ id: TEST_NOTIF_ID }] }).catch(() => {});
+
+      const signature = `${title}|${body}`;
+      lastDeliveredSignature = signature;
+      lastDeliveredAt = Date.now();
+
+      const notif: LocalNotificationSchema = {
+        id: TEST_NOTIF_ID,
+        title,
+        body,
+        largeBody,
+        summaryText,
+        channelId: useSilentChannel ? CHANNEL_TTS_SILENT : CHANNEL_STANDARD_SOUND,
+        extra: {
+          period: 'tes',
+          speechText,
+          soundMode: prefs.soundMode,
+        },
+        schedule: { at: new Date(Date.now() + 300) },
+      };
+      if (!useSilentChannel) {
+        notif.sound = 'default';
+      }
+
+      await LocalNotifications.schedule({ notifications: [notif] });
+
+      if (shouldSpeak) {
+        await playConfiguredNotificationAudio(speechText, prefs);
+      }
+      return true;
+    }
+
+    let shownWebNotif = false;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, {
+        body: largeBody,
+        icon: '/app-icon.svg',
+        tag: 'catatanku-test-notif',
+        silent: useSilentChannel,
+      });
+      shownWebNotif = true;
+    }
+
+    if (shouldSpeak) {
+      await playConfiguredNotificationAudio(speechText, prefs);
+    }
+
+    return shownWebNotif || shouldSpeak;
+  } catch {
+    return false;
+  } finally {
+    setTimeout(() => {
+      isSendingTestNotif = false;
+    }, 800);
+  }
 }
 
 function registerNativePushToken(): Promise<string | null> {
@@ -188,15 +701,66 @@ export async function requestNotificationPermission(): Promise<{
   }
 }
 
-export async function listenForegroundMessages(onPayload: (title: string, body: string) => void) {
+export async function listenForegroundMessages(
+  onPayload: (title: string, body: string) => void,
+  getPrefs: () => NotificationPreferences = loadNotificationPreferences,
+): Promise<() => void> {
+  const handleIncoming = (title: string, body: string, speechOverride?: string) => {
+    const signature = `${title}|${body}`;
+    const now = Date.now();
+    const isDuplicate = signature === lastDeliveredSignature && now - lastDeliveredAt < 4000;
+    lastDeliveredSignature = signature;
+    lastDeliveredAt = now;
+
+    if (isDuplicate) return;
+
+    onPayload(title, body);
+
+    const prefs = getPrefs();
+    const textToRead = speechOverride || `${title}. ${body}`;
+    void playConfiguredNotificationAudio(textToRead, prefs);
+  };
+
   if (isNativeCapacitor()) {
-    const handle = await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+    const pushHandle = await PushNotifications.addListener('pushNotificationReceived', (notification) => {
       const title = notification.title || 'Catatanku ID';
       const body = notification.body || 'Pengingat harian mencatat keuangan!';
-      onPayload(title, body);
-    });
+      handleIncoming(title, body);
+    }).catch(() => null);
+
+    const localHandle = await LocalNotifications.addListener('localNotificationReceived', (notification) => {
+      const title = notification.title || 'Catatanku ID';
+      const body = notification.largeBody || notification.body || 'Pengingat harian mencatat keuangan!';
+      const extraSpeech =
+        notification.extra && typeof notification.extra.speechText === 'string'
+          ? notification.extra.speechText
+          : undefined;
+      handleIncoming(title, body, extraSpeech);
+    }).catch(() => null);
+
+    const localTapHandle = await LocalNotifications.addListener(
+      'localNotificationActionPerformed',
+      (action) => {
+        const notification = action.notification;
+        const prefs = getPrefs();
+        if (prefs.ttsEnabled || prefs.soundMode === 'tts') {
+          const extraSpeech =
+            notification.extra && typeof notification.extra.speechText === 'string'
+              ? notification.extra.speechText
+              : `${notification.title || 'Catatanku ID'}. ${notification.largeBody || notification.body || ''}`;
+          void speakNotificationText(extraSpeech, {
+            rate: prefs.ttsRate,
+            volume: prefs.ttsVolume,
+            lang: 'id-ID',
+          });
+        }
+      },
+    ).catch(() => null);
+
     return () => {
-      handle.remove().catch(() => {});
+      pushHandle?.remove().catch(() => {});
+      localHandle?.remove().catch(() => {});
+      localTapHandle?.remove().catch(() => {});
     };
   }
 
@@ -205,6 +769,6 @@ export async function listenForegroundMessages(onPayload: (title: string, body: 
   return onMessage(messaging, (payload) => {
     const title = payload.notification?.title || 'Catatanku ID';
     const body = payload.notification?.body || 'Pengingat harian mencatat keuangan!';
-    onPayload(title, body);
+    handleIncoming(title, body);
   });
 }

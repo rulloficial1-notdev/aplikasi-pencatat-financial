@@ -14,6 +14,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Play,
   RefreshCw,
   Search,
   Send,
@@ -25,7 +26,18 @@ import {
 import { CatAvatarSvg } from './PastelIllustrations';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { ErrorPopupModal, SuccessPopup } from './KawaiiPopups';
+import { AdminNotificationManager } from './AdminNotificationManager';
 import { formatHariTanggal, formatRupiah } from '../data/initialData';
+import { apiClient } from '../lib/apiClient';
+import {
+  fetchAdminNotificationConfig,
+  loadAdminNotificationConfigLocal,
+  persistAdminNotificationConfig,
+  playAudioDataUrl,
+  type AdminNotificationSystemConfig,
+  type AdminTemplateSlot,
+} from '../lib/adminNotificationConfig';
+import { speakNotificationText } from '../lib/notifications';
 
 type AdminMenu = 'overview' | 'users' | 'system_data' | 'notifications' | 'settings';
 type SystemDataTab = 'transactions' | 'wallets' | 'goals' | 'debts';
@@ -134,6 +146,11 @@ export function AdminPortal() {
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
   const [budgetAlertEnabled, setBudgetAlertEnabled] = useState(true);
   const [reminderHour, setReminderHour] = useState('20:00');
+  const [notifConfig, setNotifConfig] = useState<AdminNotificationSystemConfig>(() =>
+    loadAdminNotificationConfigLocal(),
+  );
+  const [broadcastTemplateSlot, setBroadcastTemplateSlot] = useState<'manual' | AdminTemplateSlot>('manual');
+  const [broadcastSoundChoice, setBroadcastSoundChoice] = useState<string>('default');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
   const [broadcastTarget, setBroadcastTarget] = useState<'all' | 'fcm' | 'user'>('all');
@@ -141,6 +158,13 @@ export function AdminPortal() {
   const [broadcastHistory, setBroadcastHistory] = useState([
     { id: 'b-1', title: 'Yuk Catat Hari Ini!', target: 'Semua User', date: '2026-12-09' },
   ]);
+
+  useEffect(() => {
+    if (!adminAuthed) return;
+    fetchAdminNotificationConfig()
+      .then((cfg) => setNotifConfig(cfg))
+      .catch(() => {});
+  }, [adminAuthed]);
 
   // Settings & System Health
   const [systemBannerActive, setSystemBannerActive] = useState(true);
@@ -677,8 +701,33 @@ export function AdminPortal() {
 
           {menu === 'notifications' && (
             <div className="space-y-5">
+              <AdminNotificationManager
+                config={notifConfig}
+                onChangeConfig={setNotifConfig}
+                onSaveConfig={async (nextCfg) => {
+                  const res = await persistAdminNotificationConfig(nextCfg);
+                  if (res.savedLocally || res.syncedRemote) {
+                    setSuccessMsg(
+                      res.syncedRemote
+                        ? 'Suara & template notifikasi berhasil disimpan dan disinkronkan!'
+                        : 'Suara & template notifikasi tersimpan di penyimpanan lokal!',
+                    );
+                  } else {
+                    setErrorMsg('Gagal menyimpan konfigurasi audio. Coba ukuran file yang lebih kecil.');
+                  }
+                }}
+                onApplyTemplateToBroadcast={(title, body, slot) => {
+                  setBroadcastTemplateSlot(slot);
+                  setBroadcastTitle(title);
+                  setBroadcastBody(body);
+                  setSuccessMsg(`Template ${slot.toUpperCase()} diterapkan ke form Broadcast.`);
+                }}
+                onError={(msg) => setErrorMsg(msg)}
+                onSuccess={(msg) => setSuccessMsg(msg)}
+              />
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4">
+                <div className="bg-white rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] space-y-4">
                   <h3 className="font-extrabold text-base">Aturan Notifikasi Sistem</h3>
                   <label className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-semibold">
                     <span>Pengingat Catat Harian</span>
@@ -746,17 +795,42 @@ export function AdminPortal() {
                         : broadcastTarget === 'fcm'
                           ? 'FCM Aktif'
                           : `User: ${targetUser?.name ?? 'Terpilih'}`;
+                    const selectedAudio =
+                      broadcastSoundChoice === 'default'
+                        ? notifConfig.activeSoundMode === 'custom_audio'
+                          ? notifConfig.audios.find((a) => a.id === notifConfig.activeAudioId) ?? null
+                          : null
+                        : broadcastSoundChoice.startsWith('audio:')
+                          ? notifConfig.audios.find(
+                              (a) => a.id === broadcastSoundChoice.replace('audio:', ''),
+                            ) ?? null
+                          : null;
+                    const resolvedSoundMode =
+                      broadcastSoundChoice === 'default'
+                        ? notifConfig.activeSoundMode
+                        : broadcastSoundChoice === 'tts'
+                          ? 'tts'
+                          : broadcastSoundChoice === 'standard'
+                            ? 'standard'
+                            : 'custom_audio';
+                    const resolvedSoundLabel =
+                      resolvedSoundMode === 'custom_audio' && selectedAudio
+                        ? `Audio: ${selectedAudio.label}`
+                        : resolvedSoundMode === 'tts'
+                          ? 'Baca Suara (TTS)'
+                          : 'Suara Standar';
+
                     setConfirmState({
                       title:
                         broadcastTarget === 'user'
                           ? `Kirim Notifikasi ke ${targetUser?.name}?`
                           : 'Kirim Notifikasi ke Semua User?',
-                      description: `"${broadcastTitle.trim()}" — ${broadcastBody.trim()}`,
+                      description: `"${broadcastTitle.trim()}" - ${broadcastBody.trim()} (${resolvedSoundLabel})`,
                       onConfirm: () => {
                         const newEntry = {
                           id: 'b-' + Date.now(),
                           title: broadcastTitle.trim(),
-                          target: targetLabel,
+                          target: `${targetLabel} (${resolvedSoundLabel})`,
                           date: new Date().toISOString().slice(0, 10),
                         };
                         addDoc(collection(db, 'admin_broadcasts'), {
@@ -764,8 +838,24 @@ export function AdminPortal() {
                           body: broadcastBody.trim(),
                           targetType: broadcastTarget,
                           targetUserId: targetUser?.id ?? null,
+                          templateSlot: broadcastTemplateSlot,
+                          soundMode: resolvedSoundMode,
+                          audioId: selectedAudio?.id ?? null,
+                          audioLabel: selectedAudio?.label ?? null,
                           createdAt: Date.now(),
                         }).catch(() => {});
+                        apiClient
+                          .adminBroadcastFcm({
+                            title: broadcastTitle.trim(),
+                            body: broadcastBody.trim(),
+                            target: broadcastTarget,
+                            targetUserId: targetUser?.id ?? null,
+                            templateSlot: broadcastTemplateSlot,
+                            soundMode: resolvedSoundMode,
+                            audioId: selectedAudio?.id ?? null,
+                            audioLabel: selectedAudio?.label ?? null,
+                          })
+                          .catch(() => {});
                         setBroadcastHistory((prev) => [newEntry, ...prev]);
                         setBroadcastTitle('');
                         setBroadcastBody('');
@@ -774,9 +864,75 @@ export function AdminPortal() {
                       },
                     });
                   }}
-                  className="bg-white rounded-3xl p-5 border-2 border-[#FFB7D5] space-y-3.5"
+                  className="bg-white rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] space-y-3.5"
                 >
                   <h3 className="font-extrabold text-base">Kirim Broadcast FCM</h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <select
+                      value={broadcastTemplateSlot}
+                      onChange={(e) => {
+                        const slot = e.target.value as 'manual' | AdminTemplateSlot;
+                        setBroadcastTemplateSlot(slot);
+                        if (slot !== 'manual') {
+                          const tpl = notifConfig.templates[slot];
+                          if (tpl) {
+                            setBroadcastTitle(tpl.title);
+                            setBroadcastBody(tpl.body);
+                          }
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-2xl bg-[#EBF5FF] border-2 border-[#1E3A5F] text-xs font-bold text-[#1E3A5F]"
+                    >
+                      <option value="manual">Template: Tulis Manual</option>
+                      <option value="pagi">Template: Pagi</option>
+                      <option value="siang">Template: Siang</option>
+                      <option value="sore">Template: Sore</option>
+                      <option value="broadcast">Template: Broadcast / Info</option>
+                    </select>
+
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={broadcastSoundChoice}
+                        onChange={(e) => setBroadcastSoundChoice(e.target.value)}
+                        className="w-full px-3 py-2 rounded-2xl bg-[#FFF9E6] border-2 border-[#1E3A5F] text-xs font-bold text-[#1E3A5F]"
+                      >
+                        <option value="default">
+                          Suara: Ikuti Mode Aktif ({notifConfig.activeSoundMode === 'custom_audio' ? 'Audio Admin' : notifConfig.activeSoundMode.toUpperCase()})
+                        </option>
+                        <option value="tts">Suara: Baca Suara (TTS)</option>
+                        <option value="standard">Suara: Standar Perangkat</option>
+                        {notifConfig.audios.map((aud) => (
+                          <option key={aud.id} value={`audio:${aud.id}`}>
+                            Audio: {aud.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const chosenAudio =
+                            broadcastSoundChoice === 'default' && notifConfig.activeSoundMode === 'custom_audio'
+                              ? notifConfig.audios.find((a) => a.id === notifConfig.activeAudioId)
+                              : broadcastSoundChoice.startsWith('audio:')
+                                ? notifConfig.audios.find((a) => a.id === broadcastSoundChoice.replace('audio:', ''))
+                                : null;
+                          if (chosenAudio) {
+                            await playAudioDataUrl(chosenAudio.dataUrl, 1.0);
+                          } else {
+                            await speakNotificationText(
+                              `${broadcastTitle.trim() || 'Catatanku ID'}. ${broadcastBody.trim() || 'Pratinjau suara notifikasi broadcast.'}`,
+                              { force: true },
+                            );
+                          }
+                        }}
+                        className="p-2 rounded-2xl bg-[#FFB7D5] border-2 border-[#1E3A5F] text-[#1E3A5F] shrink-0"
+                        title="Putar pratinjau suara broadcast"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
                   <input
                     type="text"
                     required

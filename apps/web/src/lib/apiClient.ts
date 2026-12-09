@@ -68,9 +68,24 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify({ active }),
     }),
-  adminBroadcastFcm: (payload: { title: string; body: string; target: 'all' | 'fcm' }) =>
+  adminBroadcastFcm: (payload: {
+    title: string;
+    body: string;
+    target: 'all' | 'fcm' | 'user';
+    targetUserId?: string | null;
+    templateSlot?: string;
+    soundMode?: string;
+    audioId?: string | null;
+    audioLabel?: string | null;
+  }) =>
     request('/api/admin/notifications/broadcast', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAdminNotificationConfig: () => request<Record<string, unknown>>('/api/admin/notifications/config'),
+  saveAdminNotificationConfig: (payload: unknown) =>
+    request('/api/admin/notifications/config', {
+      method: 'PUT',
       body: JSON.stringify(payload),
     }),
 };

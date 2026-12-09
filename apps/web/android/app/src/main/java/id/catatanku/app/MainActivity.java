@@ -14,8 +14,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(CatatankuTtsPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        CatatankuTtsPlugin.createChannels(this);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (

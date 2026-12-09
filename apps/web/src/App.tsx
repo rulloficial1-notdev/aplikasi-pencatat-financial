@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Banknote,
@@ -31,10 +31,18 @@ import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
 import {
+  buildNotificationContent,
+  listenForegroundMessages,
+  loadNotificationPreferences,
   requestNotificationPermission,
+  saveNotificationPreferences,
   scheduleDailyLocalNotifications,
   sendTestNotification,
+  syncAdminNotificationConfig,
+  type FinancialSummarySnapshot,
+  type NotificationPreferences,
 } from './lib/notifications';
+import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { apiClient } from './lib/apiClient';
 import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import { AuthScreen } from './components/AuthScreen';
@@ -171,10 +179,14 @@ export function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
-  const [morningNotifEnabled, setMorningNotifEnabled] = useState(true);
-  const [morningTime, setMorningTime] = useState('07:00');
-  const [dailyNotifEnabled, setDailyNotifEnabled] = useState(true);
-  const [dueNotifEnabled, setDueNotifEnabled] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
+    loadNotificationPreferences(),
+  );
+  const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
+  useEffect(() => {
+    notifPrefsRef.current = notifPrefs;
+    saveNotificationPreferences(notifPrefs);
+  }, [notifPrefs]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [addWalletOpen, setAddWalletOpen] = useState(false);
   const [newWalletName, setNewWalletName] = useState('');
@@ -218,23 +230,21 @@ export function App() {
 
   useEffect(() => {
     if (!user && !guestMode) return;
-    const name = profileName || user?.displayName || 'Kak';
-    requestNotificationPermission()
-      .then((res) => {
-        if (res.granted && res.token) {
-          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
-          return apiClient
-            .registerFcmToken({
-              token: res.token,
-              timezone,
-              reminderTime: morningTime,
-              userName: name,
-            })
-            .catch(() => {});
-        }
+    let cleanup: (() => void) | undefined;
+    listenForegroundMessages(
+      (title, body) => {
+        setSaveNotif(`${title}: ${body}`);
+      },
+      () => notifPrefsRef.current,
+    )
+      .then((unsub) => {
+        cleanup = unsub;
       })
       .catch(() => {});
-    scheduleDailyLocalNotifications(name, morningTime);
+
+    return () => {
+      cleanup?.();
+    };
   }, [user, guestMode]);
 
   useEffect(() => {
@@ -264,6 +274,65 @@ export function App() {
   const totalExpense = transactions
     .filter((t) => t.type === 'expense')
     .reduce((acc, t) => acc + t.amount, 0);
+
+  const financialSnapshot = useMemo<FinancialSummarySnapshot>(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayExpense = transactions
+      .filter((t) => t.type === 'expense' && t.date === todayIso)
+      .reduce((acc, t) => acc + t.amount, 0);
+    const todayIncome = transactions
+      .filter((t) => t.type === 'income' && t.date === todayIso)
+      .reduce((acc, t) => acc + t.amount, 0);
+    const activeDebtTotal = debts
+      .filter((d) => d.kind === 'debt' && !d.paid)
+      .reduce((acc, d) => acc + d.amount, 0);
+    const activeReceivableTotal = debts
+      .filter((d) => d.kind === 'receivable' && !d.paid)
+      .reduce((acc, d) => acc + d.amount, 0);
+    const overdueDebtCount = debts.filter((d) => !d.paid && d.dueDate && d.dueDate <= todayIso).length;
+    const totalBudgetLimit = budgets.reduce((acc, b) => acc + (b.limit || 0), 0);
+    const budgetUsedPercent =
+      totalBudgetLimit > 0 ? Math.min(999, (totalExpense / totalBudgetLimit) * 100) : 0;
+
+    return {
+      userName: profileName || user?.displayName || 'Kak',
+      todayExpense,
+      todayIncome,
+      totalExpense,
+      totalIncome,
+      totalBalance,
+      activeDebtTotal,
+      activeReceivableTotal,
+      overdueDebtCount,
+      budgetUsedPercent,
+      activeGoalCount: goals.length,
+    };
+  }, [profileName, user, transactions, totalBalance, totalIncome, totalExpense, debts, budgets, goals]);
+
+  useEffect(() => {
+    if (!user && !guestMode) return;
+    void syncAdminNotificationConfig();
+    requestNotificationPermission()
+      .then((res) => {
+        if (res.granted && res.token) {
+          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+          return apiClient
+            .registerFcmToken({
+              token: res.token,
+              timezone,
+              reminderTime: notifPrefsRef.current.morningTime,
+              userName: financialSnapshot.userName,
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [user, guestMode]);
+
+  useEffect(() => {
+    if (!user && !guestMode) return;
+    void scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, false);
+  }, [user, guestMode, financialSnapshot, notifPrefs]);
 
   function addTransaction(newTx: Omit<Transaction, 'id' | 'date'> & { date?: string }) {
     const tx: Transaction = {
@@ -360,26 +429,58 @@ export function App() {
   }
 
   async function handleEnablePush() {
-    const name = profileName || user?.displayName || 'Kak';
+    saveNotificationPreferences(notifPrefs);
     const res = await requestNotificationPermission();
-    await scheduleDailyLocalNotifications(name, morningTime);
+    await scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, true);
     if (res.granted && res.token) {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
       await apiClient
         .registerFcmToken({
           token: res.token,
           timezone,
-          reminderTime: morningTime,
-          userName: name,
+          reminderTime: notifPrefs.morningTime,
+          userName: financialSnapshot.userName,
         })
         .catch(() => {});
     }
     setNotifModalOpen(false);
     if (res.granted) {
-      setSaveNotif('Notifikasi pengingat harian aktif!');
+      setSaveNotif('Pengaturan notifikasi pagi, siang, sore & suara aktif!');
     } else if (res.error) {
       setErrorNotif(res.error);
     }
+  }
+
+  function handleRequestTestNotification() {
+    const content = buildNotificationContent('tes', financialSnapshot, notifPrefs);
+    setConfirmAction({
+      title: 'Kirim Tes Notif Sekarang?',
+      description: content.largeBody,
+      confirmLabel: 'Setujui',
+      onConfirm: async () => {
+        setConfirmAction(null);
+        const res = await requestNotificationPermission();
+        if (res.granted) {
+          const sent = await sendTestNotification(content.title, content.body, {
+            largeBody: content.largeBody,
+            summaryText: content.summaryText,
+            speechText: content.speechText,
+            prefs: notifPrefs,
+          });
+          if (sent) {
+            setSaveNotif(
+              notifPrefs.soundMode === 'tts'
+                ? 'Tes notifikasi dikirim dengan suara bacaan (TTS)!'
+                : 'Tes notifikasi berhasil dikirim!',
+            );
+          } else {
+            setErrorNotif('Gagal mengirim tes notifikasi.');
+          }
+        } else {
+          setErrorNotif(res.error || 'Izin notifikasi belum aktif.');
+        }
+      },
+    });
   }
 
   function renderCategoryIcon(category: string, type: TransactionType) {
@@ -1773,116 +1874,14 @@ export function App() {
 
       {/* Cute Notification Popup Modal */}
       {notifModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4">
-          <div className="relative bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#B8E0F6] shadow-xl text-center animate-[fadeInUp_0.25s_ease-out] overflow-hidden">
-            <svg className="absolute -top-2 -left-3 w-20 opacity-80 pointer-events-none" viewBox="0 0 140 80">
-              <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#E0F2FE" stroke="#7DD3FC" strokeWidth="3" strokeLinejoin="round" />
-            </svg>
-            <svg className="absolute -top-2 -right-3 w-20 opacity-80 pointer-events-none" viewBox="0 0 140 80">
-              <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#FCE7F3" stroke="#F9A8D4" strokeWidth="3" strokeLinejoin="round" />
-            </svg>
-
-            <div className="w-16 h-16 mx-auto rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-1 flex items-center justify-center relative z-10">
-              <CatAvatarSvg />
-            </div>
-
-            <h4 className="font-extrabold text-[#1E3A5F] text-base mt-3">Pengingat & Notifikasi</h4>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Atur pengingat harian sekali sehari di luar aplikasi:
-            </p>
-
-            <div className="mt-3 space-y-2 text-left">
-              <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#EBF5FF]/70 border border-[#B8E0F6] text-[11px] font-semibold text-[#1E3A5F]">
-                <span>Ringkasan Pagi ({morningTime})</span>
-                <input
-                  type="checkbox"
-                  checked={morningNotifEnabled}
-                  onChange={(e) => setMorningNotifEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-sky-400"
-                />
-              </label>
-              {morningNotifEnabled && (
-                <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-50 text-[11px]">
-                  <span className="text-slate-500">Jam Pagi</span>
-                  <input
-                    type="time"
-                    value={morningTime}
-                    onChange={(e) => setMorningTime(e.target.value)}
-                    className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-[11px]"
-                  />
-                </div>
-              )}
-              <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#FFF0F6]/70 border border-[#FFB7D5] text-[11px] font-semibold text-[#1E3A5F]">
-                <span>Pengingat Catat Harian</span>
-                <input
-                  type="checkbox"
-                  checked={dailyNotifEnabled}
-                  onChange={(e) => setDailyNotifEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-pink-400"
-                />
-              </label>
-              <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#FFF9E6] border border-amber-200 text-[11px] font-semibold text-[#1E3A5F]">
-                <span>Target & Jatuh Tempo</span>
-                <input
-                  type="checkbox"
-                  checked={dueNotifEnabled}
-                  onChange={(e) => setDueNotifEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-amber-400"
-                />
-              </label>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const name = profileName || user?.displayName || 'Kak';
-                const totalPiutang = debts
-                  .filter((d) => d.kind === 'receivable' && !d.paid)
-                  .reduce((a, b) => a + b.amount, 0);
-                setConfirmAction({
-                  title: 'Kirim Tes Notif Sekarang?',
-                  description: `Halo ${name}, pengeluaran hari ini ${formatRupiah(totalExpense)}, sisa saldo kamu ${formatRupiah(totalBalance)}, dan piutang aktif ${formatRupiah(totalPiutang)}.`,
-                  confirmLabel: 'Setujui',
-                  onConfirm: async () => {
-                    setConfirmAction(null);
-                    const res = await requestNotificationPermission();
-                    if (res.granted) {
-                      const body = `Halo ${name}, pengeluaran hari ini ${formatRupiah(totalExpense)}, sisa saldo kamu ${formatRupiah(totalBalance)}, dan piutang aktif ${formatRupiah(totalPiutang)}.`;
-                      const sent = await sendTestNotification('Catatanku ID — Ringkasan', body);
-                      if (sent) {
-                        setSaveNotif('Tes notifikasi berhasil dikirim!');
-                      } else {
-                        setErrorNotif('Gagal mengirim tes notifikasi.');
-                      }
-                    } else {
-                      setErrorNotif(res.error || 'Izin notifikasi belum aktif.');
-                    }
-                  },
-                });
-              }}
-              className="mt-3 w-full py-2 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] border border-amber-200 font-bold text-[11px] transition"
-            >
-              Kirim Tes Notif Sekarang
-            </button>
-
-            <div className="grid grid-cols-2 gap-2.5 mt-3">
-              <button
-                type="button"
-                onClick={() => setNotifModalOpen(false)}
-                className="py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-200 text-[#1E3A5F] font-bold text-xs transition border border-[#B8E0F6]"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={handleEnablePush}
-                className="py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400"
-              >
-                Aktifkan Push
-              </button>
-            </div>
-          </div>
-        </div>
+        <NotificationSettingsModal
+          prefs={notifPrefs}
+          snapshot={financialSnapshot}
+          onChange={setNotifPrefs}
+          onClose={() => setNotifModalOpen(false)}
+          onSaveAndActivate={handleEnablePush}
+          onSendTestNotification={handleRequestTestNotification}
+        />
       )}
 
       {/* Cute Cloud & Cat Logout Confirmation Modal */}
