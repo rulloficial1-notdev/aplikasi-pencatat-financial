@@ -5,5 +5,12 @@
   "server": {
     "androidScheme": "https",
     "cleartext": true
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_catatanku",
+      "iconColor": "#1E3A5F",
+      "sound": "sound_notifikasi.mp3"
+    }
   }
 }

@@ -48,12 +48,22 @@ jobs:
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Prepare Release APK
-        run: cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id-v2.0.0.apk
+        run: |
+          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatanku-id-v2.0.1.apk
+          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Catatanku ID Latest APK
+          tag_name: v2.0.1
+          name: Catatanku ID v2.0.1
+          body: |
+            Pembaruan Catatanku ID v2.0.1 [versionCode:3]
+            - Deteksi pembaruan otomatis dengan unduhan latar belakang dan progres notifikasi
+            - Ekspor laporan CSV dan Excel (.xlsx) langsung ke folder Download Android
+            - Perbaikan penyimpanan pencatatan persisten lintas reload & perangkat
+            - Ikon notifikasi monokrom Catatanku ID (ic_stat_catatanku) dan suara custom/TTS
           make_latest: true
-          files: catatan-id-v2.0.0.apk
+          files: |
+            catatanku-id-v2.0.1.apk
+            catatan-id.apk

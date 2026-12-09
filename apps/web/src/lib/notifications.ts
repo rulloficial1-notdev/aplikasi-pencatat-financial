@@ -54,6 +54,8 @@ export const CHANNEL_CUSTOM_AUDIO = 'catatanku_custom_audio_v1';
 export const CHANNEL_TTS_SILENT = 'catatanku_tts_silent';
 export const CHANNEL_STANDARD_SOUND = 'catatanku_standard_sound';
 export const CHANNEL_PUSH_SILENT = 'catatanku_push_silent';
+export const NOTIFICATION_SMALL_ICON = 'ic_stat_catatanku';
+export const NOTIFICATION_ICON_COLOR = '#1E3A5F';
 
 const LEGACY_NOTIF_IDS = [101, 102];
 export const MORNING_NOTIF_ID = 201;
@@ -543,6 +545,8 @@ export async function scheduleDailyLocalNotifications(
         body: content.body,
         largeBody: content.largeBody,
         summaryText: content.summaryText,
+        smallIcon: NOTIFICATION_SMALL_ICON,
+        iconColor: NOTIFICATION_ICON_COLOR,
         channelId,
         extra: {
           period: slot.period,
@@ -614,6 +618,8 @@ export async function sendTestNotification(
         body,
         largeBody,
         summaryText,
+        smallIcon: NOTIFICATION_SMALL_ICON,
+        iconColor: NOTIFICATION_ICON_COLOR,
         channelId: targetChannelId,
         extra: {
           period: 'tes',

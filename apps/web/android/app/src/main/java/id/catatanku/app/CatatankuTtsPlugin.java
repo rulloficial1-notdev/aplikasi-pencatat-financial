@@ -23,6 +23,7 @@ public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitLis
     public static final String CHANNEL_TTS_SILENT = "catatanku_tts_silent";
     public static final String CHANNEL_STANDARD_SOUND = "catatanku_standard_sound";
     public static final String CHANNEL_PUSH_SILENT = "catatanku_push_silent";
+    public static final String CHANNEL_UPDATE_PROGRESS = "catatanku_update_progress_v1";
 
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
@@ -95,6 +96,17 @@ public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitLis
         pushSilentChannel.setSound(null, null);
         pushSilentChannel.enableVibration(true);
         manager.createNotificationChannel(pushSilentChannel);
+
+        // 4. Silent progress channel for background APK update downloads
+        NotificationChannel updateChannel = new NotificationChannel(
+            CHANNEL_UPDATE_PROGRESS,
+            "Progres Unduhan Update",
+            NotificationManager.IMPORTANCE_LOW
+        );
+        updateChannel.setDescription("Menampilkan progres pengunduhan pembaruan APK Catatanku ID");
+        updateChannel.setSound(null, null);
+        updateChannel.enableVibration(false);
+        manager.createNotificationChannel(updateChannel);
     }
 
     @Override

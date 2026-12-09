@@ -8,6 +8,7 @@ import {
   CreditCard,
   Download,
   Home,
+  Pencil,
   PieChart,
   Plus,
   Smartphone,
@@ -45,6 +46,13 @@ import {
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { apiClient } from './lib/apiClient';
 import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
+import {
+  applyTransactionToWallets,
+  createEmptyFinanceSnapshot,
+  hydrateFinanceSnapshot,
+  persistFinanceSnapshot,
+} from './lib/financeSync';
+import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
 import { AuthScreen } from './components/AuthScreen';
 import { RemotionLoadingScreen } from './components/RemotionLoadingScreen';
 import { CatAvatarSvg, CatCoinMascotSvg, CatPieChartEmptySvg, CatQuestionNotebookSvg, SleepingWalletSvg } from './components/PastelIllustrations';
@@ -61,9 +69,7 @@ import {
   formatNominalInput,
   formatRupiah,
   INITIAL_BUDGETS,
-  INITIAL_DEBTS,
   INITIAL_GOALS,
-  INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
   parseNominal,
   QUICK_TEMPLATES,
@@ -136,44 +142,84 @@ export function App() {
     setTabLoading(true);
     setTimeout(() => setTabLoading(false), 550);
   }
-  const [wallets, setWallets] = useState<Wallet[]>(() => {
-    const saved = localStorage.getItem('catatku_wallets_v2');
-    return saved ? JSON.parse(saved) : INITIAL_WALLETS;
-  });
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    const saved = localStorage.getItem('catatku_transactions_v2');
-    return saved ? JSON.parse(saved) : INITIAL_TRANSACTIONS;
-  });
-  const [debts, setDebts] = useState<DebtItem[]>(() => {
-    const saved = localStorage.getItem('catatku_debts_v3');
-    return saved ? JSON.parse(saved) : INITIAL_DEBTS;
-  });
+  const [wallets, setWallets] = useState<Wallet[]>(() => createEmptyFinanceSnapshot().wallets);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [debts, setDebts] = useState<DebtItem[]>([]);
+  const [goals, setGoals] = useState<typeof INITIAL_GOALS>([]);
+  const [budgets, setBudgets] = useState<typeof INITIAL_BUDGETS>([]);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [isSavingRecord, setIsSavingRecord] = useState(false);
+
+  const mutationSeqRef = useRef(0);
+  const financeRef = useRef({ wallets, transactions, budgets, goals, debts });
+  financeRef.current = { wallets, transactions, budgets, goals, debts };
 
   useEffect(() => {
-    localStorage.setItem('catatku_wallets_v2', JSON.stringify(wallets));
-  }, [wallets]);
+    if (!authReady || (!user && !guestMode)) return;
+    let cancelled = false;
+    const startSeq = mutationSeqRef.current;
+    const activeUid = user ? user.uid : null;
 
-  useEffect(() => {
-    localStorage.setItem('catatku_transactions_v2', JSON.stringify(transactions));
-  }, [transactions]);
+    hydrateFinanceSnapshot(activeUid)
+      .then(({ snapshot, warning }) => {
+        if (cancelled) return;
+        // Guard against stale async hydration overwriting newer mutations
+        if (mutationSeqRef.current !== startSeq) return;
+        setWallets(snapshot.wallets);
+        setTransactions(snapshot.transactions);
+        setBudgets(snapshot.budgets);
+        setGoals(snapshot.goals);
+        setDebts(snapshot.debts);
+        if (snapshot.wallets.length > 0) {
+          setTxWalletId((prev) =>
+            snapshot.wallets.some((w) => w.id === prev) ? prev : snapshot.wallets[0].id,
+          );
+          setTxToWalletId((prev) =>
+            snapshot.wallets.some((w) => w.id === prev)
+              ? prev
+              : (snapshot.wallets[1]?.id ?? snapshot.wallets[0].id),
+          );
+        }
+        if (warning) {
+          setErrorNotif(warning);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setErrorNotif(
+          err instanceof Error ? err.message : 'Gagal memuat data pencatatan dari server.',
+        );
+      });
 
-  useEffect(() => {
-    localStorage.setItem('catatku_debts_v3', JSON.stringify(debts));
-  }, [debts]);
-  const [goals, setGoals] = useState(() => {
-    const saved = localStorage.getItem('catatku_goals_v3');
-    return saved ? JSON.parse(saved) : INITIAL_GOALS;
-  });
-  useEffect(() => {
-    localStorage.setItem('catatku_goals_v3', JSON.stringify(goals));
-  }, [goals]);
-  const [budgets, setBudgets] = useState<typeof INITIAL_BUDGETS>(() => {
-    const saved = localStorage.getItem('catatku_budgets_v3');
-    return saved ? JSON.parse(saved) : INITIAL_BUDGETS;
-  });
-  useEffect(() => {
-    localStorage.setItem('catatku_budgets_v3', JSON.stringify(budgets));
-  }, [budgets]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, guestMode]);
+
+  async function commitFinanceChange(
+    next: {
+      wallets: Wallet[];
+      transactions: Transaction[];
+      budgets: typeof INITIAL_BUDGETS;
+      goals: typeof INITIAL_GOALS;
+      debts: DebtItem[];
+    },
+    apiOperation?: () => Promise<unknown>,
+  ) {
+    setIsSavingRecord(true);
+    mutationSeqRef.current += 1;
+    try {
+      const saved = await persistFinanceSnapshot(user ? user.uid : null, next, apiOperation);
+      setWallets(saved.wallets);
+      setTransactions(saved.transactions);
+      setBudgets(saved.budgets);
+      setGoals(saved.goals);
+      setDebts(saved.debts);
+      return saved;
+    } finally {
+      setIsSavingRecord(false);
+    }
+  }
 
   const [showBanner, setShowBanner] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -334,29 +380,57 @@ export function App() {
     void scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, false);
   }, [user, guestMode, financialSnapshot, notifPrefs]);
 
-  function addTransaction(newTx: Omit<Transaction, 'id' | 'date'> & { date?: string }) {
+  async function addTransaction(newTx: Omit<Transaction, 'id' | 'date'> & { date?: string }) {
     const tx: Transaction = {
       ...newTx,
       id: 't-' + Date.now(),
       date: newTx.date || new Date().toISOString().slice(0, 10),
     };
-    setTransactions((prev) => [tx, ...prev]);
-
-    setWallets((prev) =>
-      prev.map((w) => {
-        if (tx.type === 'income' && w.id === tx.walletId) {
-          return { ...w, balance: w.balance + tx.amount };
-        }
-        if (tx.type === 'expense' && w.id === tx.walletId) {
-          return { ...w, balance: w.balance - tx.amount };
-        }
-        if (tx.type === 'transfer') {
-          if (w.id === tx.walletId) return { ...w, balance: w.balance - tx.amount };
-          if (w.id === tx.toWalletId) return { ...w, balance: w.balance + tx.amount };
-        }
-        return w;
-      })
+    const current = financeRef.current;
+    const nextWallets = applyTransactionToWallets(current.wallets, tx, false);
+    const nextTransactions = [tx, ...current.transactions];
+    await commitFinanceChange(
+      {
+        ...current,
+        wallets: nextWallets,
+        transactions: nextTransactions,
+      },
+      () => apiClient.createTransaction(tx),
     );
+  }
+
+  async function updateTransaction(txId: string, updatedFields: Omit<Transaction, 'id'>) {
+    const current = financeRef.current;
+    const oldTx = current.transactions.find((t) => t.id === txId);
+    if (!oldTx) {
+      throw new Error('Transaksi yang akan diubah tidak ditemukan.');
+    }
+    const nextTx: Transaction = { ...updatedFields, id: txId };
+    const revertedWallets = applyTransactionToWallets(current.wallets, oldTx, true);
+    const nextWallets = applyTransactionToWallets(revertedWallets, nextTx, false);
+    const nextTransactions = current.transactions.map((t) => (t.id === txId ? nextTx : t));
+    await commitFinanceChange(
+      {
+        ...current,
+        wallets: nextWallets,
+        transactions: nextTransactions,
+      },
+      () => apiClient.updateTransaction(txId, nextTx),
+    );
+  }
+
+  function handleOpenEditTx(tx: Transaction) {
+    setEditingTxId(tx.id);
+    setTxType(tx.type);
+    setTxTitle(tx.title);
+    setTxAmount(formatNominalInput(String(tx.amount)));
+    setTxCategory(tx.category);
+    setTxDate(tx.date);
+    setTxWalletId(tx.walletId);
+    if (tx.toWalletId) {
+      setTxToWalletId(tx.toWalletId);
+    }
+    setModalOpen(true);
   }
 
   function handleQuickAdd(tpl: QuickTemplate) {
@@ -364,26 +438,33 @@ export function App() {
       title: 'Catat transaksi cepat ini sekarang?',
       description: `${tpl.title} — ${formatRupiah(tpl.amount)} (${tpl.category})`,
       confirmLabel: 'Setujui',
-      onConfirm: () => {
-        addTransaction({
-          title: tpl.title,
-          amount: tpl.amount,
-          type: 'expense',
-          category: tpl.category,
-          walletId: wallets[1]?.id ?? wallets[0].id,
-        });
+      onConfirm: async () => {
         setConfirmAction(null);
-        setSaveNotif('Transaksi berhasil disimpan!');
+        try {
+          await addTransaction({
+            title: tpl.title,
+            amount: tpl.amount,
+            type: 'expense',
+            category: tpl.category,
+            walletId: wallets[1]?.id ?? wallets[0].id,
+          });
+          setSaveNotif('Transaksi berhasil disimpan!');
+        } catch (err: unknown) {
+          setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi.');
+        }
       },
     });
   }
 
-  function handleSubmitModal(e: React.FormEvent) {
+  async function handleSubmitModal(e: React.FormEvent) {
     e.preventDefault();
     const amount = parseNominal(txAmount);
-    if (!amount || amount <= 0) return;
+    if (!amount || amount <= 0) {
+      setErrorNotif('Masukkan nominal transaksi yang valid ya!');
+      return;
+    }
 
-    addTransaction({
+    const payload: Omit<Transaction, 'id'> = {
       title: txTitle.trim() || (txType === 'transfer' ? 'Transfer Saldo' : txCategory),
       amount,
       type: txType,
@@ -391,37 +472,74 @@ export function App() {
       walletId: txWalletId,
       toWalletId: txType === 'transfer' ? txToWalletId : undefined,
       date: txDate,
-    });
+    };
 
-    setTxTitle('');
-    setTxAmount('');
-    setModalOpen(false);
-    setSaveNotif('Transaksi berhasil disimpan!');
+    try {
+      if (editingTxId) {
+        await updateTransaction(editingTxId, payload);
+        setSaveNotif('Perubahan transaksi berhasil disimpan!');
+      } else {
+        await addTransaction(payload);
+        setSaveNotif('Transaksi berhasil disimpan!');
+      }
+      setEditingTxId(null);
+      setTxTitle('');
+      setTxAmount('');
+      setModalOpen(false);
+    } catch (err: unknown) {
+      setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi ke server.');
+    }
   }
 
-  function handleDeleteTx(tx: Transaction) {
-    setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
-    setUndoTx(tx);
+  async function handleDeleteTx(tx: Transaction) {
+    const current = financeRef.current;
+    const nextWallets = applyTransactionToWallets(current.wallets, tx, true);
+    const nextTransactions = current.transactions.filter((item) => item.id !== tx.id);
+    try {
+      await commitFinanceChange(
+        {
+          ...current,
+          wallets: nextWallets,
+          transactions: nextTransactions,
+        },
+        () => apiClient.deleteTransaction(tx.id),
+      );
+      setUndoTx(tx);
+    } catch (err: unknown) {
+      setErrorNotif(err instanceof Error ? err.message : 'Gagal menghapus transaksi dari server.');
+    }
   }
 
-  function handleUndoDelete() {
+  async function handleUndoDelete() {
     if (!undoTx) return;
-    setTransactions((prev) => [undoTx, ...prev]);
-    setUndoTx(null);
+    const restoreTx = undoTx;
+    const current = financeRef.current;
+    const nextWallets = applyTransactionToWallets(current.wallets, restoreTx, false);
+    const nextTransactions = [restoreTx, ...current.transactions];
+    try {
+      await commitFinanceChange(
+        {
+          ...current,
+          wallets: nextWallets,
+          transactions: nextTransactions,
+        },
+        () => apiClient.createTransaction(restoreTx),
+      );
+      setUndoTx(null);
+      setSaveNotif('Transaksi berhasil dipulihkan!');
+    } catch (err: unknown) {
+      setErrorNotif(err instanceof Error ? err.message : 'Gagal memulihkan transaksi.');
+    }
   }
 
-  function handleExportCsv() {
-    const header = 'Tanggal,Judul,Tipe,Kategori,Nominal\n';
-    const rows = transactions
-      .map((t) => `${t.date},"${t.title}",${t.type},${t.category},${t.amount}`)
-      .join('\n');
-    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'catatku-transaksi.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+  async function handleExportFile(format: ExportFormat) {
+    const res = await exportTransactionsFile(transactions, wallets, format);
+    if (res.ok) {
+      const label = format === 'xlsx' ? 'Excel (.xlsx)' : 'CSV (.csv)';
+      setSaveNotif(`Laporan ${label} tersimpan di ${res.displayPath || res.fileName}`);
+    } else {
+      setErrorNotif(res.error || 'Gagal mengekspor laporan.');
+    }
   }
 
   function handleRequestPushNotification() {
@@ -853,14 +971,23 @@ export function App() {
                             {formatRupiah(tx.amount)}
                           </span>
                           <button
+                            type="button"
+                            onClick={() => handleOpenEditTx(tx)}
+                            className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 hover:text-sky-600 transition"
+                            title="Ubah"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               setConfirmAction({
                                 title: 'Hapus catatan transaksi ini?',
                                 description: `${tx.title} (${formatRupiah(tx.amount)}) akan dihapus dari daftar.`,
                                 confirmLabel: 'Setujui',
-                                onConfirm: () => {
-                                  handleDeleteTx(tx);
+                                onConfirm: async () => {
                                   setConfirmAction(null);
+                                  await handleDeleteTx(tx);
                                 },
                               })
                             }
@@ -880,12 +1007,28 @@ export function App() {
                     <h3 className="font-bold text-[#1E3A5F]">Anggaran Bulan Ini</h3>
                     <button
                       type="button"
-                      onClick={() => {
-                        setBudgets((prev) => [
-                          ...prev,
-                          { id: 'b-' + Date.now(), category: 'Makan & Minum', limit: 500000, accent: prev.length % 2 === 0 ? 'sky' : 'pink' },
-                        ]);
-                        setSaveNotif('Anggaran baru ditambahkan!');
+                      onClick={async () => {
+                        const current = financeRef.current;
+                        const newBudget = {
+                          id: 'b-' + Date.now(),
+                          category: 'Makan & Minum',
+                          limit: 500000,
+                          accent: (current.budgets.length % 2 === 0 ? 'sky' : 'pink') as 'sky' | 'pink',
+                        };
+                        try {
+                          await commitFinanceChange(
+                            {
+                              ...current,
+                              budgets: [...current.budgets, newBudget],
+                            },
+                            () => apiClient.createBudget(newBudget),
+                          );
+                          setSaveNotif('Anggaran baru berhasil disimpan!');
+                        } catch (err: unknown) {
+                          setErrorNotif(
+                            err instanceof Error ? err.message : 'Gagal menyimpan anggaran baru.',
+                          );
+                        }
                       }}
                       className="text-xs font-bold text-[#0369A1] bg-[#EBF5FF] px-2.5 py-1 rounded-full border border-[#B8E0F6]"
                     >
@@ -930,29 +1073,51 @@ export function App() {
 
           {tab === 'reports' && (
             <section className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-extrabold text-[#1E3A5F] text-lg">Laporan Keuangan</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Ringkasan arus kas & ekspor data</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Ringkasan arus kas & ekspor CSV / Excel</p>
                 </div>
-                <button
-                  onClick={() =>
-                    setConfirmAction({
-                      title: 'Ekspor data ke CSV?',
-                      description: 'Semua catatan transaksimu akan diunduh dalam format .csv.',
-                      confirmLabel: 'Setujui',
-                      onConfirm: () => {
-                        handleExportCsv();
-                        setConfirmAction(null);
-                        setSaveNotif('Laporan CSV berhasil diunduh!');
-                      },
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#E0F2FE] hover:bg-sky-200 text-[#0369A1] border border-[#B8E0F6] font-bold text-xs transition whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Ekspor CSV
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmAction({
+                        title: 'Ekspor data ke CSV?',
+                        description:
+                          'Semua catatan transaksimu akan disimpan dalam format .csv ke folder Download.',
+                        confirmLabel: 'Setujui',
+                        onConfirm: async () => {
+                          setConfirmAction(null);
+                          await handleExportFile('csv');
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#B8E0F6] hover:bg-sky-200 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] font-extrabold text-xs transition whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Ekspor CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmAction({
+                        title: 'Ekspor data ke Excel (.xlsx)?',
+                        description:
+                          'Semua catatan transaksimu beserta ringkasan saldo akan disimpan dalam format .xlsx ke folder Download.',
+                        confirmLabel: 'Setujui',
+                        onConfirm: async () => {
+                          setConfirmAction(null);
+                          await handleExportFile('xlsx');
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#FFB7D5] hover:bg-pink-300 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] font-extrabold text-xs transition whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Ekspor Excel
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1132,16 +1297,21 @@ export function App() {
                               description: 'Saldo dompet ini akan disesuaikan menjadi Rp 0.',
                               confirmLabel: 'Setujui',
                               onConfirm: async () => {
+                                setConfirmAction(null);
                                 try {
-                                  await updateWalletBalanceApi(w.id, 0);
-                                  setWallets((prev) =>
-                                    prev.map((item) => (item.id === w.id ? { ...item, balance: 0 } : item))
+                                  const current = financeRef.current;
+                                  const nextWallets = current.wallets.map((item) =>
+                                    item.id === w.id ? { ...item, balance: 0 } : item,
                                   );
-                                  setConfirmAction(null);
+                                  await commitFinanceChange(
+                                    { ...current, wallets: nextWallets },
+                                    () => updateWalletBalanceApi(w.id, 0),
+                                  );
                                   setSaveNotif(`Saldo ${w.name} berhasil disesuaikan!`);
                                 } catch (err: unknown) {
-                                  setConfirmAction(null);
-                                  setErrorNotif(err instanceof Error ? err.message : 'Gagal menyesuaikan saldo.');
+                                  setErrorNotif(
+                                    err instanceof Error ? err.message : 'Gagal menyesuaikan saldo.',
+                                  );
                                 }
                               },
                             });
@@ -1198,14 +1368,27 @@ export function App() {
                                 title: `Setor Rp 100.000 ke ${g.name}?`,
                                 description: 'Tabunganmu akan bertambah Rp 100.000.',
                                 confirmLabel: 'Setujui',
-                                onConfirm: () => {
-                                  setGoals((prev: typeof INITIAL_GOALS) =>
-                                    prev.map((item) =>
-                                      item.id === g.id ? { ...item, current: item.current + 100000 } : item
-                                    )
-                                  );
+                                onConfirm: async () => {
                                   setConfirmAction(null);
-                                  setSaveNotif(`Berhasil setor ke ${g.name}!`);
+                                  try {
+                                    const current = financeRef.current;
+                                    const nextGoals = current.goals.map((item) =>
+                                      item.id === g.id
+                                        ? { ...item, current: item.current + 100000 }
+                                        : item,
+                                    );
+                                    await commitFinanceChange(
+                                      { ...current, goals: nextGoals },
+                                      () => apiClient.depositGoal(g.id, 100000),
+                                    );
+                                    setSaveNotif(`Berhasil setor ke ${g.name}!`);
+                                  } catch (err: unknown) {
+                                    setErrorNotif(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Gagal menyimpan setoran target.',
+                                    );
+                                  }
                                 },
                               })
                             }
@@ -1267,12 +1450,26 @@ export function App() {
                               title: d.paid ? 'Batalkan status lunas?' : 'Tandai sudah lunas?',
                               description: `${d.person} — ${formatRupiah(d.amount)}`,
                               confirmLabel: 'Setujui',
-                              onConfirm: () => {
-                                setDebts((prev) =>
-                                  prev.map((item) => (item.id === d.id ? { ...item, paid: !item.paid } : item))
-                                );
+                              onConfirm: async () => {
                                 setConfirmAction(null);
-                                setSaveNotif('Status utang/piutang diperbarui!');
+                                try {
+                                  const current = financeRef.current;
+                                  const nextPaid = !d.paid;
+                                  const nextDebts = current.debts.map((item) =>
+                                    item.id === d.id ? { ...item, paid: nextPaid } : item,
+                                  );
+                                  await commitFinanceChange(
+                                    { ...current, debts: nextDebts },
+                                    () => apiClient.toggleDebtPaid(d.id, nextPaid),
+                                  );
+                                  setSaveNotif('Status utang/piutang berhasil diperbarui!');
+                                } catch (err: unknown) {
+                                  setErrorNotif(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Gagal memperbarui status utang/piutang.',
+                                  );
+                                }
                               },
                             })
                           }
@@ -1328,7 +1525,12 @@ export function App() {
             <path d="M48 15l-3-7-6 6z" fill="#FFB7D5" />
           </svg>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              setEditingTxId(null);
+              setTxTitle('');
+              setTxAmount('');
+              setModalOpen(true);
+            }}
             aria-label="Catat Transaksi"
             className="relative w-14 h-14 rounded-[22px] bg-[#93D5FA] hover:bg-[#7cc9f7] border-[2.5px] border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] active:translate-y-0.5 active:shadow-[0_2px_0_#1E3A5F] active:scale-95 transition-all duration-150 flex items-center justify-center"
           >
@@ -1407,22 +1609,30 @@ export function App() {
                 title: `Simpan target "${newGoalName.trim()}"?`,
                 description: `Target dana: ${formatRupiah(target)}`,
                 confirmLabel: 'Setujui',
-                onConfirm: () => {
-                  setGoals((prev: typeof INITIAL_GOALS) => [
-                    ...prev,
-                    {
-                      id: 'g-' + Date.now(),
-                      name: newGoalName.trim(),
-                      target,
-                      current: Math.max(0, current),
-                    },
-                  ]);
-                  setNewGoalName('');
-                  setNewGoalTarget('');
-                  setNewGoalCurrent('0');
-                  setGoalModalOpen(false);
+                onConfirm: async () => {
                   setConfirmAction(null);
-                  setSaveNotif('Target tabungan berhasil ditambahkan!');
+                  const newGoal = {
+                    id: 'g-' + Date.now(),
+                    name: newGoalName.trim(),
+                    target,
+                    current: Math.max(0, current),
+                  };
+                  try {
+                    const currState = financeRef.current;
+                    await commitFinanceChange(
+                      { ...currState, goals: [...currState.goals, newGoal] },
+                      () => apiClient.createGoal(newGoal),
+                    );
+                    setNewGoalName('');
+                    setNewGoalTarget('');
+                    setNewGoalCurrent('0');
+                    setGoalModalOpen(false);
+                    setSaveNotif('Target tabungan berhasil disimpan!');
+                  } catch (err: unknown) {
+                    setErrorNotif(
+                      err instanceof Error ? err.message : 'Gagal menyimpan target tabungan.',
+                    );
+                  }
                 },
               });
             }}
@@ -1520,24 +1730,32 @@ export function App() {
                 title: `Simpan catatan ${debtKind === 'debt' ? 'Utang' : 'Piutang'}?`,
                 description: `${debtPerson.trim()} — ${formatRupiah(amt)}`,
                 confirmLabel: 'Setujui',
-                onConfirm: () => {
-                  setDebts((prev) => [
-                    ...prev,
-                    {
-                      id: 'd-' + Date.now(),
-                      person: debtPerson.trim(),
-                      amount: amt,
-                      kind: debtKind,
-                      paid: false,
-                      dueDate: debtDueDate,
-                    },
-                  ]);
-                  setDebtPerson('');
-                  setDebtAmount('');
-                  setDebtNote('');
-                  setDebtModalOpen(false);
+                onConfirm: async () => {
                   setConfirmAction(null);
-                  setSaveNotif('Catatan utang/piutang berhasil disimpan!');
+                  const newDebt: DebtItem = {
+                    id: 'd-' + Date.now(),
+                    person: debtPerson.trim(),
+                    amount: amt,
+                    kind: debtKind,
+                    paid: false,
+                    dueDate: debtDueDate,
+                  };
+                  try {
+                    const currState = financeRef.current;
+                    await commitFinanceChange(
+                      { ...currState, debts: [...currState.debts, newDebt] },
+                      () => apiClient.createDebt(newDebt),
+                    );
+                    setDebtPerson('');
+                    setDebtAmount('');
+                    setDebtNote('');
+                    setDebtModalOpen(false);
+                    setSaveNotif('Catatan utang/piutang berhasil disimpan!');
+                  } catch (err: unknown) {
+                    setErrorNotif(
+                      err instanceof Error ? err.message : 'Gagal menyimpan utang/piutang.',
+                    );
+                  }
                 },
               });
             }}
@@ -1691,21 +1909,26 @@ export function App() {
               e.preventDefault();
               const bal = parseInt(newWalletBalance || '0', 10);
               try {
-                await createWalletApi(newWalletName, bal);
+                const currState = financeRef.current;
                 const accents: Array<'sky' | 'pink' | 'slate'> = ['sky', 'pink', 'slate'];
-                setWallets((prev) => [
-                  ...prev,
-                  {
-                    id: 'w-' + Date.now(),
-                    name: newWalletName.trim(),
-                    balance: bal,
-                    accent: accents[prev.length % accents.length],
-                  },
-                ]);
+                const newWallet: Wallet = {
+                  id: 'w-' + Date.now(),
+                  name: newWalletName.trim(),
+                  balance: bal,
+                  accent: accents[currState.wallets.length % accents.length],
+                };
+                await commitFinanceChange(
+                  { ...currState, wallets: [...currState.wallets, newWallet] },
+                  () =>
+                    createWalletApi(newWallet.name, newWallet.balance, {
+                      id: newWallet.id,
+                      accent: newWallet.accent,
+                    }),
+                );
                 setNewWalletName('');
                 setNewWalletBalance('0');
                 setAddWalletOpen(false);
-                setSaveNotif('Dompet baru berhasil ditambahkan!');
+                setSaveNotif('Dompet baru berhasil disimpan!');
               } catch (err: unknown) {
                 setErrorNotif(err instanceof Error ? err.message : 'Gagal menambah dompet.');
               }
@@ -1765,7 +1988,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v1.0.0</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.1</p>
                 </div>
               </div>
               <button
@@ -1832,17 +2055,24 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => {
-                localStorage.setItem(
-                  'catatku_profile',
-                  JSON.stringify({
-                    fullName: profileName || user?.displayName || '',
-                    phone: profilePhone,
-                    email: user?.email || '',
-                  })
-                );
-                setProfileModalOpen(false);
-                setSaveNotif('Profil & dompet berhasil diperbarui!');
+              onClick={async () => {
+                try {
+                  localStorage.setItem(
+                    'catatku_profile',
+                    JSON.stringify({
+                      fullName: profileName || user?.displayName || '',
+                      phone: profilePhone,
+                      email: user?.email || '',
+                    }),
+                  );
+                  await commitFinanceChange(financeRef.current);
+                  setProfileModalOpen(false);
+                  setSaveNotif('Profil & dompet berhasil disimpan!');
+                } catch (err: unknown) {
+                  setErrorNotif(
+                    err instanceof Error ? err.message : 'Gagal menyimpan perubahan dompet.',
+                  );
+                }
               }}
               className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
             >
@@ -1959,11 +2189,16 @@ export function App() {
                 <div className="w-10 h-10 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 overflow-hidden">
                   <CatAvatarSvg mood="happy" />
                 </div>
-                <h4 className="font-extrabold text-[#1E3A5F] text-base">Catat Transaksi</h4>
+                <h4 className="font-extrabold text-[#1E3A5F] text-base">
+                  {editingTxId ? 'Ubah Transaksi' : 'Catat Transaksi'}
+                </h4>
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => {
+                  setEditingTxId(null);
+                  setModalOpen(false);
+                }}
                 aria-label="Tutup modal"
                 className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
               >
@@ -2122,16 +2357,24 @@ export function App() {
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => {
+                  setEditingTxId(null);
+                  setModalOpen(false);
+                }}
                 className="py-3 rounded-2xl bg-sky-300 hover:bg-sky-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-sky-400"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400"
+                disabled={isSavingRecord}
+                className="py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400 disabled:opacity-60"
               >
-                Simpan Transaksi
+                {isSavingRecord
+                  ? 'Menyimpan...'
+                  : editingTxId
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Transaksi'}
               </button>
             </div>
           </form>

@@ -36,7 +36,7 @@ export function DownloadPage() {
             Download <span className="text-pink-500">Catatan ID</span>
           </h1>
           <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-bold text-[#0369A1]">
-            v2.0.0 • Android & Web
+            v2.0.1 • Android & Web
           </span>
           <p className="text-xs sm:text-sm text-slate-500 mt-2 max-w-md mx-auto leading-relaxed">
             Aplikasi pencatat keuangan pribadi bertema pastel lucu untuk HP Android & Desktop. Catat pengeluaran & pemasukanmu kurang dari 10 detik!
@@ -87,10 +87,10 @@ export function DownloadPage() {
           onConfirm={() => {
             setConfirmOpen(false);
             const a = document.createElement('a');
-            a.href = 'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatan-id-v2.0.0.apk';
-            a.download = 'catatan-id-v2.0.0.apk';
+            a.href = 'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.1.apk';
+            a.download = 'catatanku-id-v2.0.1.apk';
             a.click();
-            setNotif('Mengunduh catatan-id-v2.0.0.apk...');
+            setNotif('Mengunduh catatanku-id-v2.0.1.apk...');
           }}
           onCancel={() => setConfirmOpen(false)}
         />

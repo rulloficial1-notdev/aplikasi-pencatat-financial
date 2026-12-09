@@ -1,48 +1,122 @@
 /// <reference types="vite/client" />
 import { auth } from './firebase';
+import type { Budget, DebtItem, SavingsGoal, Transaction, Wallet } from '../types/finance';
 
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+export interface RemoteFinanceState {
+  wallets: Wallet[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  goals: SavingsGoal[];
+  debts: DebtItem[];
+  updatedAt: number;
+}
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T | null> {
   if (!API_BASE) return null;
 
-  const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+  const currentUser = auth.currentUser;
+  const token = currentUser ? await currentUser.getIdToken().catch(() => null) : null;
   const headers = new Headers(options.headers);
   headers.set('Content-Type', 'application/json');
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
-  if (!res.ok) {
-    throw new Error('Permintaan ke server gagal. Silakan coba lagi.');
+  if (currentUser?.uid) {
+    headers.set('X-User-Id', currentUser.uid);
   }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error('Tidak dapat terhubung ke server pencatatan. Periksa koneksi internet Anda.');
+  }
+
+  if (!res.ok) {
+    let serverMsg = '';
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody?.error) serverMsg = errBody.error;
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new Error(serverMsg || `Permintaan ke server gagal (${res.status}). Silakan coba lagi.`);
+  }
+
   if (res.status === 204) return null;
   return res.json() as Promise<T>;
 }
 
 export const apiClient = {
+  isConfigured: () => Boolean(API_BASE),
+
+  // State keuangan lengkap per user
+  getFinanceState: () => request<RemoteFinanceState>('/api/finance/state'),
+  saveFinanceState: (payload: RemoteFinanceState) =>
+    request<RemoteFinanceState>('/api/finance/state', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Dompet
+  listWallets: () => request<Wallet[]>('/api/wallets'),
+  createWallet: (payload: Wallet) =>
+    request<Wallet>('/api/wallets', { method: 'POST', body: JSON.stringify(payload) }),
+  updateWalletBalance: (id: string, balance: number) =>
+    request<Wallet>(`/api/wallets/${encodeURIComponent(id)}/balance`, {
+      method: 'PATCH',
+      body: JSON.stringify({ balance }),
+    }),
+  updateWallet: (id: string, payload: { name?: string; balance?: number }) =>
+    request<Wallet>(`/api/wallets/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
   // Transaksi
-  listTransactions: () => request('/api/transactions'),
-  createTransaction: (payload: Record<string, unknown>) =>
-    request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  listTransactions: () => request<Transaction[]>('/api/transactions'),
+  createTransaction: (payload: Transaction) =>
+    request<{ transaction: Transaction; wallets: Wallet[]; updatedAt: number }>('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTransaction: (id: string, payload: Transaction) =>
+    request<{ transaction: Transaction; wallets: Wallet[]; updatedAt: number }>(
+      `/api/transactions/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
   deleteTransaction: (id: string) =>
-    request(`/api/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    request<{ deletedId: string; wallets: Wallet[]; updatedAt: number }>(
+      `/api/transactions/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
+
+  // Anggaran
+  listBudgets: () => request<Budget[]>('/api/budgets'),
+  createBudget: (payload: Budget) =>
+    request<Budget>('/api/budgets', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Target Tabungan
-  createGoal: (payload: { name: string; target: number; current: number }) =>
-    request('/api/goals', { method: 'POST', body: JSON.stringify(payload) }),
+  listGoals: () => request<SavingsGoal[]>('/api/goals'),
+  createGoal: (payload: SavingsGoal) =>
+    request<SavingsGoal>('/api/goals', { method: 'POST', body: JSON.stringify(payload) }),
   depositGoal: (id: string, amount: number) =>
-    request(`/api/goals/${encodeURIComponent(id)}/deposit`, {
+    request<SavingsGoal>(`/api/goals/${encodeURIComponent(id)}/deposit`, {
       method: 'PATCH',
       body: JSON.stringify({ amount }),
     }),
 
   // Utang & Piutang
-  createDebt: (payload: Record<string, unknown>) =>
-    request('/api/debts', { method: 'POST', body: JSON.stringify(payload) }),
+  listDebts: () => request<DebtItem[]>('/api/debts'),
+  createDebt: (payload: DebtItem) =>
+    request<DebtItem>('/api/debts', { method: 'POST', body: JSON.stringify(payload) }),
   toggleDebtPaid: (id: string, paid: boolean) =>
-    request(`/api/debts/${encodeURIComponent(id)}/status`, {
+    request<DebtItem>(`/api/debts/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ paid }),
     }),
