@@ -1,0 +1,13 @@
+name: catatku_mobile
+description: Aplikasi pencatat keuangan pastel (biru, putih, pink) dengan Flutter & Firebase.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.0.0
+  firebase_auth: ^5.0.0
+  firebase_messaging: ^15.0.0

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Catatanku ID</string>
+    <string name="title_activity_main">Catatanku ID</string>
+    <string name="package_name">id.catatanku.app</string>
+    <string name="custom_url_scheme">id.catatanku.app</string>
+</resources>

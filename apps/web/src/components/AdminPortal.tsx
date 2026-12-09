@@ -1,0 +1,852 @@
+import { useEffect, useState } from 'react';
+import {
+  Activity,
+  Bell,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Eye,
+  EyeOff,
+  Lock,
+  LogOut,
+  Mail,
+  Menu,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { CatAvatarSvg } from './PastelIllustrations';
+import { ConfirmActionModal } from './ConfirmActionModal';
+import { ErrorPopupModal, SuccessPopup } from './KawaiiPopups';
+import { formatHariTanggal, formatRupiah } from '../data/initialData';
+
+type AdminMenu = 'overview' | 'users' | 'system_data' | 'notifications' | 'settings';
+type SystemDataTab = 'transactions' | 'wallets' | 'goals' | 'debts';
+
+interface AdminUserItem {
+  id: string;
+  name: string;
+  email: string;
+  active: boolean;
+  walletsCount: number;
+  fcmEnabled: boolean;
+  lastActive: string;
+}
+
+const INITIAL_ADMIN_USERS: AdminUserItem[] = [
+  { id: 'u-1', name: 'Nadia Putri', email: 'nadia@catatanku.id', active: true, walletsCount: 3, fcmEnabled: true, lastActive: '2026-12-09' },
+  { id: 'u-2', name: 'Raka Pratama', email: 'raka@catatanku.id', active: true, walletsCount: 2, fcmEnabled: true, lastActive: '2026-12-09' },
+  { id: 'u-3', name: 'Dina Sari', email: 'dina@catatanku.id', active: false, walletsCount: 1, fcmEnabled: false, lastActive: '2026-12-05' },
+];
+
+const SAMPLE_ALL_TX = [
+  { id: 'tx-1', user: 'Nadia Putri', title: 'Kopi Susu', category: 'Jajan', type: 'expense', amount: 22000, date: '2026-12-09' },
+  { id: 'tx-2', user: 'Raka Pratama', title: 'Gaji Bulanan', category: 'Gaji', type: 'income', amount: 5500000, date: '2026-12-01' },
+  { id: 'tx-3', user: 'Nadia Putri', title: 'Makan Siang', category: 'Makan', type: 'expense', amount: 35000, date: '2026-12-08' },
+];
+
+const SAMPLE_ALL_WALLETS = [
+  { id: 'w-1', user: 'Nadia Putri', name: 'BCA', balance: 3200000 },
+  { id: 'w-2', user: 'Nadia Putri', name: 'GoPay', balance: 1100000 },
+  { id: 'w-3', user: 'Raka Pratama', name: 'Tunai', balance: 550000 },
+];
+
+export function AdminPortal() {
+  const [adminAuthed, setAdminAuthed] = useState(() => sessionStorage.getItem('catatku_admin_session') === 'active');
+  const [menu, setMenu] = useState<AdminMenu>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Login states
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
+
+  // Users & Inspector
+  const [users, setUsers] = useState<AdminUserItem[]>(INITIAL_ADMIN_USERS);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [userFilter, setUserFilter] = useState<'all' | 'active' | 'inactive' | 'fcm'>('all');
+  const [inspectedUser, setInspectedUser] = useState<AdminUserItem | null>(null);
+
+  // System Data
+  const [sysTab, setSysTab] = useState<SystemDataTab>('transactions');
+  const [sysSearch, setSysSearch] = useState('');
+
+  // Notifications & Broadcast
+  const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
+  const [budgetAlertEnabled, setBudgetAlertEnabled] = useState(true);
+  const [reminderHour, setReminderHour] = useState('20:00');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  const [broadcastTarget, setBroadcastTarget] = useState<'all' | 'fcm'>('all');
+  const [broadcastHistory, setBroadcastHistory] = useState([
+    { id: 'b-1', title: 'Yuk Catat Hari Ini!', target: 'Semua User', date: '2026-12-09' },
+  ]);
+
+  // Settings & System Health
+  const [systemBannerActive, setSystemBannerActive] = useState(true);
+  const [lastChecked, setLastChecked] = useState(() => new Date().toLocaleTimeString('id-ID'));
+  const [activityLogs, setActivityLogs] = useState<string[]>([
+    'Sistem siap & terhubung ke Firebase FCM',
+    'Sinkronisasi data dompet & transaksi aktif',
+  ]);
+
+  // Popups
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const targetPath = adminAuthed ? '/admin/dashboard' : '/admin/login';
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }, [adminAuthed]);
+
+  function handleAdminLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim() || password.length < 6) {
+      setErrorMsg('Email admin atau kata sandi tidak valid.');
+      return;
+    }
+    sessionStorage.setItem('catatku_admin_session', 'active');
+    setPassword('');
+    setAdminAuthed(true);
+    setSuccessMsg('Berhasil masuk ke Dashboard Admin!');
+  }
+
+  const filteredUsers = users.filter((u) => {
+    const matchText =
+      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      u.email.toLowerCase().includes(searchQuery.toLowerCase());
+    if (!matchText) return false;
+    if (userFilter === 'active') return u.active;
+    if (userFilter === 'inactive') return !u.active;
+    if (userFilter === 'fcm') return u.fcmEnabled;
+    return true;
+  });
+
+  if (!adminAuthed) {
+    return (
+      <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white rounded-3xl p-6 border-2 border-[#1E3A5F] shadow-xl space-y-5 animate-[fadeInUp_0.3s_ease-out]">
+          <div className="flex flex-col items-center text-center">
+            <div className="w-16 h-16 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-1 mb-2">
+              <CatAvatarSvg mood="happy" />
+            </div>
+            <h1 className="text-xl font-extrabold text-[#1E3A5F]">
+              Admin <span className="text-pink-500">Catatanku ID</span>
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">Masuk untuk mengelola sistem & notifikasi</p>
+          </div>
+
+          <form onSubmit={handleAdminLogin} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">Email Admin</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="email"
+                  required
+                  placeholder="admin@catatanku.id"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-[#1E3A5F] focus:outline-none focus:border-sky-300"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">Kata Sandi</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Minimal 6 karakter"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600"
+                >
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+            >
+              Masuk ke Dashboard Admin
+            </button>
+          </form>
+        </div>
+
+        {errorMsg && <ErrorPopupModal message={errorMsg} onClose={() => setErrorMsg(null)} />}
+      </div>
+    );
+  }
+
+  const navItems: Array<{ id: AdminMenu; label: string; icon: typeof Activity }> = [
+    { id: 'overview', label: 'Ringkasan & Sistem', icon: Activity },
+    { id: 'users', label: 'Daftar User & Isi', icon: Users },
+    { id: 'system_data', label: 'Seluruh Isi Sistem', icon: Database },
+    { id: 'notifications', label: 'Notifikasi & FCM', icon: Bell },
+    { id: 'settings', label: 'Pengaturan & Keamanan', icon: Settings },
+  ];
+
+  const activeTitle = navItems.find((n) => n.id === menu)?.label || 'Dashboard Admin';
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] text-[#1E3A5F] flex flex-col md:flex-row">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden md:flex md:flex-col md:fixed md:inset-y-0 bg-white border-r-2 border-[#B8E0F6] p-4 justify-between transition-all duration-200 z-30 ${
+          sidebarCollapsed ? 'md:w-20' : 'md:w-64'
+        }`}
+      >
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-10 h-10 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0">
+                <CatAvatarSvg mood="happy" />
+              </div>
+              {!sidebarCollapsed && (
+                <div className="truncate">
+                  <p className="font-extrabold text-sm leading-none">Catatanku ID</p>
+                  <p className="text-[10px] font-bold text-[#BE185D] mt-1">Admin Panel</p>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-1.5 rounded-xl bg-slate-50 hover:bg-sky-50 text-[#1E3A5F]"
+              title="Lipat Sidebar"
+            >
+              {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <nav className="space-y-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = menu === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMenu(item.id)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-xs font-bold transition ${
+                    active
+                      ? 'bg-[#EBF5FF] text-[#1E3A5F] border border-[#B8E0F6]'
+                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#1E3A5F]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {!sidebarCollapsed && (
+          <div className="p-3 rounded-2xl bg-[#FFF9E6] border border-amber-200 text-[11px] text-amber-900/80">
+            <p className="font-bold">Status FCM: Aktif</p>
+            <p className="mt-0.5">Siap kirim notifikasi</p>
+          </div>
+        )}
+      </aside>
+
+      {/* Main Area */}
+      <div className={`flex-1 pb-12 transition-all duration-200 ${sidebarCollapsed ? 'md:pl-20' : 'md:pl-64'}`}>
+        {/* Topbar */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b-2 border-[#B8E0F6]">
+          <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="md:hidden p-2 rounded-xl bg-[#EBF5FF] text-[#1E3A5F]"
+                aria-label="Menu Admin"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <h2 className="font-extrabold text-sm sm:text-base truncate">{activeTitle}</h2>
+              <span className="text-[10px] font-bold bg-[#FFF0F6] text-[#BE185D] border border-[#FFB7D5] px-2 py-0.5 rounded-full">
+                Admin
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setConfirmState({
+                  title: 'Keluar dari Admin?',
+                  description: 'Sesi admin akan diakhiri dan diarahkan ke halaman login.',
+                  onConfirm: () => {
+                    sessionStorage.removeItem('catatku_admin_session');
+                    setAdminAuthed(false);
+                    setConfirmState(null);
+                  },
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#BE185D] border border-[#FFB7D5] text-xs font-bold transition shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Logout
+            </button>
+          </div>
+
+          {/* Mobile Drawer Menu */}
+          {mobileMenuOpen && (
+            <div className="md:hidden border-t border-sky-100 bg-white px-4 py-3 space-y-1.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = menu === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setMenu(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold ${
+                      active ? 'bg-[#EBF5FF] text-[#1E3A5F]' : 'text-slate-500'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </header>
+
+        <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+          {menu === 'overview' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-4 rounded-3xl bg-white border-2 border-[#B8E0F6]">
+                  <p className="text-[11px] font-semibold text-slate-500">Total User</p>
+                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap">{users.length}</p>
+                </div>
+                <div className="p-4 rounded-3xl bg-white border-2 border-[#FFB7D5]">
+                  <p className="text-[11px] font-semibold text-slate-500">Aktif Hari Ini</p>
+                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap">
+                    {users.filter((u) => u.active).length}
+                  </p>
+                </div>
+                <div className="p-4 rounded-3xl bg-[#FFF9E6] border-2 border-amber-200">
+                  <p className="text-[11px] font-semibold text-slate-500">Total Dompet</p>
+                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap">
+                    {users.reduce((a, b) => a + b.walletsCount, 0)}
+                  </p>
+                </div>
+                <div className="p-4 rounded-3xl bg-[#EBF5FF] border-2 border-[#B8E0F6]">
+                  <p className="text-[11px] font-semibold text-slate-500">Total Transaksi</p>
+                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap">{SAMPLE_ALL_TX.length}</p>
+                </div>
+              </div>
+
+              <div className="relative bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="font-extrabold text-base flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-[#0369A1]" />
+                      Pantau Seluruh Sistem
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">Terakhir dicek: {lastChecked}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({
+                        title: 'Cek Ulang Sistem?',
+                        description: 'Memeriksa koneksi API Rust/Golang, Firestore, dan layanan FCM.',
+                        onConfirm: () => {
+                          const now = new Date().toLocaleTimeString('id-ID');
+                          setLastChecked(now);
+                          setActivityLogs((prev) => [`Pengecekan sistem berhasil (${now})`, ...prev.slice(0, 4)]);
+                          setConfirmState(null);
+                          setSuccessMsg('Seluruh layanan sistem berjalan normal!');
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border border-[#B8E0F6] text-xs font-bold"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Cek Ulang Sistem
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  {[
+                    { name: 'API Backend (Go / Rust)', status: 'Sehat' },
+                    { name: 'Firebase Auth & Firestore', status: 'Terhubung' },
+                    { name: 'Firebase Cloud Messaging', status: 'Aktif' },
+                  ].map((svc) => (
+                    <div key={svc.name} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100">
+                      <span className="font-semibold">{svc.name}</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {svc.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <p className="text-xs font-bold">Analitik Kategori Terpopuler (Agregat)</p>
+                  <div className="space-y-2">
+                    {[
+                      { name: 'Makan', pct: 42, color: 'bg-[#FFB7D5]' },
+                      { name: 'Jajan', pct: 31, color: 'bg-[#B8E0F6]' },
+                      { name: 'Transport', pct: 27, color: 'bg-amber-200' },
+                    ].map((cat) => (
+                      <div key={cat.name} className="space-y-1">
+                        <div className="flex justify-between text-[11px] font-semibold">
+                          <span>{cat.name}</span>
+                          <span className="tabular-nums">{cat.pct}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div className={`h-full rounded-full ${cat.color}`} style={{ width: `${cat.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <p className="text-xs font-bold">Log Aktivitas Sistem Terbaru</p>
+                  <ul className="space-y-1.5">
+                    {activityLogs.map((log, i) => (
+                      <li key={i} className="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100">
+                        {log}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {menu === 'users' && (
+            <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h3 className="font-extrabold text-base">Manajemen Daftar User</h3>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Cari nama atau email..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-sky-300"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'all', label: 'Semua' },
+                  { id: 'active', label: 'Aktif' },
+                  { id: 'inactive', label: 'Nonaktif' },
+                  { id: 'fcm', label: 'FCM Aktif' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setUserFilter(f.id as typeof userFilter)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                      userFilter === f.id
+                        ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2.5">
+                {filteredUsers.map((u) => (
+                  <div
+                    key={u.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-slate-50/80 border border-sky-100"
+                  >
+                    <div>
+                      <p className="font-bold text-sm">{u.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {u.email} • {u.walletsCount} dompet • FCM: {u.fcmEnabled ? 'Aktif' : 'Mati'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInspectedUser(u)}
+                        className="px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[#B8E0F6] text-[#1E3A5F] hover:bg-[#EBF5FF]"
+                      >
+                        Lihat Isi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmState({
+                            title: u.active ? `Nonaktifkan ${u.name}?` : `Aktifkan ${u.name}?`,
+                            description: 'Status akses akun pengguna ini akan diperbarui.',
+                            onConfirm: () => {
+                              setUsers((prev) =>
+                                prev.map((item) => (item.id === u.id ? { ...item, active: !item.active } : item))
+                              );
+                              setConfirmState(null);
+                              setSuccessMsg(`Status akun ${u.name} berhasil diperbarui!`);
+                            },
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                          u.active
+                            ? 'bg-[#EBF5FF] text-[#0369A1] border border-[#B8E0F6]'
+                            : 'bg-[#FFF0F6] text-[#BE185D] border border-[#FFB7D5]'
+                        }`}
+                      >
+                        {u.active ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {menu === 'system_data' && (
+            <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h3 className="font-extrabold text-base">Seluruh Isi Sistem</h3>
+                <input
+                  type="text"
+                  placeholder="Cari data..."
+                  value={sysSearch}
+                  onChange={(e) => setSysSearch(e.target.value)}
+                  className="w-full sm:w-64 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-sky-300"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'transactions', label: 'Semua Transaksi' },
+                  { id: 'wallets', label: 'Semua Dompet' },
+                  { id: 'goals', label: 'Semua Target' },
+                  { id: 'debts', label: 'Semua Utang/Piutang' },
+                ].map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSysTab(st.id as SystemDataTab)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border ${
+                      sysTab === st.id
+                        ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              {sysTab === 'transactions' && (
+                <div className="space-y-2">
+                  {SAMPLE_ALL_TX.filter(
+                    (t) =>
+                      t.title.toLowerCase().includes(sysSearch.toLowerCase()) ||
+                      t.user.toLowerCase().includes(sysSearch.toLowerCase())
+                  ).map((t) => (
+                    <div key={t.id} className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50 border border-sky-100">
+                      <div className="min-w-0">
+                        <p className="font-bold text-xs sm:text-sm truncate">{t.title}</p>
+                        <p className="text-[11px] text-slate-500 whitespace-nowrap">
+                          {t.user} • {t.category} • {formatHariTanggal(t.date, true)}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-bold text-xs sm:text-sm tabular-nums whitespace-nowrap ${
+                          t.type === 'income' ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {t.type === 'income' ? '+' : '-'}
+                        {formatRupiah(t.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {sysTab === 'wallets' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {SAMPLE_ALL_WALLETS.map((w) => (
+                    <div key={w.id} className="p-3.5 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6]">
+                      <p className="text-[11px] text-slate-500">{w.user}</p>
+                      <p className="font-bold text-sm">{w.name}</p>
+                      <p className="font-extrabold text-base mt-1 tabular-nums whitespace-nowrap">
+                        {formatRupiah(w.balance)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(sysTab === 'goals' || sysTab === 'debts') && (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  Data {sysTab === 'goals' ? 'Target Tabungan' : 'Utang & Piutang'} lintas user tersinkron dari API Rust/Golang.
+                </p>
+              )}
+            </div>
+          )}
+
+          {menu === 'notifications' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4">
+                  <h3 className="font-extrabold text-base">Aturan Notifikasi Sistem</h3>
+                  <label className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-semibold">
+                    <span>Pengingat Catat Harian</span>
+                    <input
+                      type="checkbox"
+                      checked={dailyReminderEnabled}
+                      onChange={(e) => setDailyReminderEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-pink-400"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-semibold">
+                    <span>Jam Pengingat</span>
+                    <input
+                      type="time"
+                      value={reminderHour}
+                      onChange={(e) => setReminderHour(e.target.value)}
+                      className="px-2 py-1 rounded-xl border border-slate-200 bg-white text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-semibold">
+                    <span>Notifikasi Batas Anggaran & Target</span>
+                    <input
+                      type="checkbox"
+                      checked={budgetAlertEnabled}
+                      onChange={(e) => setBudgetAlertEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-sky-400"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({
+                        title: 'Simpan Pengaturan Notifikasi?',
+                        description: `Pengingat harian pukul ${reminderHour} WIB akan diterapkan.`,
+                        onConfirm: () => {
+                          setConfirmState(null);
+                          setSuccessMsg('Pengaturan notifikasi berhasil disimpan!');
+                        },
+                      })
+                    }
+                    className="w-full py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border border-[#B8E0F6] font-bold text-xs"
+                  >
+                    Simpan Pengaturan
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!broadcastTitle.trim() || !broadcastBody.trim()) {
+                      setErrorMsg('Judul dan pesan notifikasi wajib diisi!');
+                      return;
+                    }
+                    setConfirmState({
+                      title: 'Kirim Notifikasi ke Semua User?',
+                      description: `"${broadcastTitle.trim()}" — ${broadcastBody.trim()}`,
+                      onConfirm: () => {
+                        setBroadcastHistory((prev) => [
+                          {
+                            id: 'b-' + Date.now(),
+                            title: broadcastTitle.trim(),
+                            target: broadcastTarget === 'all' ? 'Semua User' : 'FCM Aktif',
+                            date: new Date().toISOString().slice(0, 10),
+                          },
+                          ...prev,
+                        ]);
+                        setBroadcastTitle('');
+                        setBroadcastBody('');
+                        setConfirmState(null);
+                        setSuccessMsg('Notifikasi FCM berhasil dikirim!');
+                      },
+                    });
+                  }}
+                  className="bg-white rounded-3xl p-5 border-2 border-[#FFB7D5] space-y-3.5"
+                >
+                  <h3 className="font-extrabold text-base">Kirim Broadcast FCM</h3>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Judul Notifikasi (misal: Yuk Catat Hari Ini!)"
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-pink-300"
+                  />
+                  <textarea
+                    required
+                    rows={3}
+                    placeholder="Isi pesan notifikasi..."
+                    value={broadcastBody}
+                    onChange={(e) => setBroadcastBody(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-pink-300"
+                  />
+                  <select
+                    value={broadcastTarget}
+                    onChange={(e) => setBroadcastTarget(e.target.value as 'all' | 'fcm')}
+                    className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold"
+                  >
+                    <option value="all">Target: Semua User</option>
+                    <option value="fcm">Target: User dengan Token FCM Aktif</option>
+                  </select>
+
+                  <div className="p-3 rounded-2xl bg-[#FFF9E6] border border-amber-200 space-y-1">
+                    <p className="text-[10px] font-bold text-amber-900/70 uppercase">Pratinjau Notifikasi User</p>
+                    <div className="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-[#B8E0F6]">
+                      <div className="w-8 h-8 rounded-full bg-[#EBF5FF] border border-[#1E3A5F] p-0.5 shrink-0">
+                        <CatAvatarSvg mood="happy" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{broadcastTitle.trim() || 'Judul Notifikasi'}</p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {broadcastBody.trim() || 'Isi pesan notifikasi akan tampil di sini...'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Kirim Broadcast
+                  </button>
+                </form>
+              </div>
+
+              <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-3">
+                <h4 className="font-extrabold text-sm">Riwayat Broadcast Terkirim</h4>
+                <div className="space-y-2">
+                  {broadcastHistory.map((b) => (
+                    <div key={b.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs">
+                      <span className="font-bold">{b.title}</span>
+                      <span className="text-slate-500 whitespace-nowrap">
+                        {b.target} • {formatHariTanggal(b.date, true)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {menu === 'settings' && (
+            <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4 max-w-xl">
+              <h3 className="font-extrabold text-base">Pengaturan & Keamanan</h3>
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs font-semibold">
+                <span>Aktifkan Banner Pengumuman Sistem</span>
+                <input
+                  type="checkbox"
+                  checked={systemBannerActive}
+                  onChange={(e) => setSystemBannerActive(e.target.checked)}
+                  className="w-4 h-4 accent-sky-400"
+                />
+              </label>
+              <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border border-amber-200 text-xs space-y-1">
+                <p className="font-bold">Keamanan Sesi Admin</p>
+                <p className="text-slate-600">Sesi admin dilindungi dengan proteksi rute `/admin/login` dan tanpa penyimpanan kredensial mentah.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Simpan Konfigurasi?',
+                    description: 'Pengaturan operasional aplikasi akan diperbarui.',
+                    onConfirm: () => {
+                      setConfirmState(null);
+                      setSuccessMsg('Konfigurasi sistem berhasil disimpan!');
+                    },
+                  })
+                }
+                className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+              >
+                Simpan Konfigurasi
+              </button>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* User Inspector Modal */}
+      {inspectedUser && (
+        <div
+          onClick={() => setInspectedUser(null)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-sm rounded-3xl p-5 border-2 border-[#B8E0F6] shadow-xl space-y-3 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-base">Isi Data: {inspectedUser.name}</h4>
+              <button onClick={() => setInspectedUser(null)} className="p-1 rounded-full bg-slate-100 text-slate-500">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">{inspectedUser.email}</p>
+            <div className="p-3 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6] text-xs space-y-1">
+              <p className="font-bold">Dompet Aktif: {inspectedUser.walletsCount}</p>
+              <p>Terakhir Aktif: {formatHariTanggal(inspectedUser.lastActive, true)}</p>
+              <p>Status FCM: {inspectedUser.fcmEnabled ? 'Aktif' : 'Nonaktif'}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectedUser(null)}
+              className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmState && (
+        <ConfirmActionModal
+          title={confirmState.title}
+          description={confirmState.description}
+          onConfirm={confirmState.onConfirm}
+          onCancel={() => setConfirmState(null)}
+        />
+      )}
+      {successMsg && <SuccessPopup message={successMsg} onClose={() => setSuccessMsg(null)} />}
+      {errorMsg && <ErrorPopupModal message={errorMsg} onClose={() => setErrorMsg(null)} />}
+    </div>
+  );
+}

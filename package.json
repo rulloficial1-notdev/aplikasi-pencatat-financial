@@ -1,0 +1,14 @@
+{
+  "name": "catatku-pastel",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Aplikasi pencatat keuangan pribadi bertema pastel (biru, putih, pink) dengan React, Tailwind, Go, Rust, Dart, dan Firebase",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @catatku/web",
+    "build:web": "npm run build -w @catatku/web",
+    "check": "node scripts/check-catatanku.mjs"
+  }
+}

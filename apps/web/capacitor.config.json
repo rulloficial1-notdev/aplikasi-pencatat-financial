@@ -1,0 +1,9 @@
+{
+  "appId": "id.catatanku.app",
+  "appName": "Catatanku ID",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

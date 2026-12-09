@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+
+# Android / Capacitor build artifacts
+apps/web/android/.gradle/
+apps/web/android/app/build/
+apps/web/android/build/
+
+# Flutter / Dart build artifacts
+apps/mobile-dart/.dart_tool/
+apps/mobile-dart/build/

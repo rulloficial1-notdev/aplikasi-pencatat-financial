@@ -1,0 +1,51 @@
+export type TransactionType = 'income' | 'expense' | 'transfer';
+
+export interface Wallet {
+  id: string;
+  name: string;
+  balance: number;
+  accent: 'sky' | 'pink' | 'slate';
+}
+
+export interface Transaction {
+  id: string;
+  title: string;
+  amount: number;
+  type: TransactionType;
+  category: string;
+  walletId: string;
+  toWalletId?: string;
+  date: string;
+  note?: string;
+}
+
+export interface Budget {
+  id: string;
+  category: string;
+  limit: number;
+  accent: 'sky' | 'pink';
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target: number;
+  current: number;
+}
+
+export interface DebtItem {
+  id: string;
+  person: string;
+  amount: number;
+  kind: 'debt' | 'receivable'; // debt = kita berutang, receivable = piutang
+  paid: boolean;
+  dueDate: string;
+}
+
+export interface QuickTemplate {
+  id: string;
+  title: string;
+  amount: number;
+  category: string;
+  icon: 'coffee' | 'bike' | 'utensils';
+}
