@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "871561476142",
+    "firebase_url": "https://catatanku-id-default-rtdb.firebaseio.com",
+    "project_id": "catatanku-id",
+    "storage_bucket": "catatanku-id.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:871561476142:android:3b66d704430f142158c7bf",
+        "android_client_info": {
+          "package_name": "com.catatanku.id"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIB6_qHLcyef0uqYMOagGOpvpmSOcXpaw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
