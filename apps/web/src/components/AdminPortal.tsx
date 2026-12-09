@@ -918,7 +918,11 @@ export function AdminPortal() {
                                 ? notifConfig.audios.find((a) => a.id === broadcastSoundChoice.replace('audio:', ''))
                                 : null;
                           if (chosenAudio) {
-                            await playAudioDataUrl(chosenAudio.dataUrl, 1.0);
+                            await playAudioDataUrl(
+                              chosenAudio.dataUrl,
+                              1.0,
+                              chosenAudio.playbackRate ?? 1.0,
+                            );
                           } else {
                             await speakNotificationText(
                               `${broadcastTitle.trim() || 'Catatanku ID'}. ${broadcastBody.trim() || 'Pratinjau suara notifikasi broadcast.'}`,

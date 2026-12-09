@@ -13,6 +13,8 @@ export interface AdminNotificationAudioItem {
   dataUrl: string;
   sizeBytes: number;
   uploadedAt: string;
+  playbackRate?: number;
+  presetTag?: string;
 }
 
 export interface AdminNotificationTemplateItem {
@@ -25,12 +27,14 @@ export interface AdminNotificationSystemConfig {
   activeSoundMode: AdminSoundMode;
   activeAudioId: string | null;
   audios: AdminNotificationAudioItem[];
+  slotAudioMap: Record<AdminTemplateSlot, string | null>;
   templates: Record<AdminTemplateSlot, AdminNotificationTemplateItem>;
   updatedAt: string;
 }
 
 export const ADMIN_NOTIF_CONFIG_STORAGE_KEY = 'catatku_admin_notif_config_v1';
 export const MAX_ADMIN_AUDIO_BYTES = 2 * 1024 * 1024; // 2 MB safe cap for local & API sync
+export const BUNDLED_CUSTOM_SOUND_URL = '/sounds/sound-notifikasi.mp3';
 
 export const TEMPLATE_DYNAMIC_VARS = [
   '{nama}',
@@ -62,11 +66,101 @@ export const READY_INDONESIAN_TEMPLATES: Record<AdminTemplateSlot, AdminNotifica
   },
 };
 
-export function createDefaultAdminNotificationConfig(): AdminNotificationSystemConfig {
+export function generateAudioVariationsFromBase(
+  base: {
+    label: string;
+    fileName: string;
+    mimeType: string;
+    dataUrl: string;
+    sizeBytes: number;
+  },
+  idPrefix = `var-${Date.now()}`,
+): {
+  items: AdminNotificationAudioItem[];
+  slotMap: Record<AdminTemplateSlot, string>;
+} {
+  const cleanLabel = base.label.trim() || 'Suara Notifikasi';
+  const today = new Date().toISOString().slice(0, 10);
+
+  const original: AdminNotificationAudioItem = {
+    id: `${idPrefix}-orig`,
+    label: `${cleanLabel} - Original`,
+    fileName: base.fileName,
+    mimeType: base.mimeType,
+    dataUrl: base.dataUrl,
+    sizeBytes: base.sizeBytes,
+    uploadedAt: today,
+    playbackRate: 1.0,
+    presetTag: 'Original 1.0x',
+  };
+
+  const pagi: AdminNotificationAudioItem = {
+    id: `${idPrefix}-pagi`,
+    label: `${cleanLabel} - Pagi Ceria`,
+    fileName: base.fileName,
+    mimeType: base.mimeType,
+    dataUrl: base.dataUrl,
+    sizeBytes: base.sizeBytes,
+    uploadedAt: today,
+    playbackRate: 1.1,
+    presetTag: 'Pagi 1.1x',
+  };
+
+  const siang: AdminNotificationAudioItem = {
+    id: `${idPrefix}-siang`,
+    label: `${cleanLabel} - Siang Cepat`,
+    fileName: base.fileName,
+    mimeType: base.mimeType,
+    dataUrl: base.dataUrl,
+    sizeBytes: base.sizeBytes,
+    uploadedAt: today,
+    playbackRate: 1.2,
+    presetTag: 'Siang 1.2x',
+  };
+
+  const sore: AdminNotificationAudioItem = {
+    id: `${idPrefix}-sore`,
+    label: `${cleanLabel} - Sore Lembut`,
+    fileName: base.fileName,
+    mimeType: base.mimeType,
+    dataUrl: base.dataUrl,
+    sizeBytes: base.sizeBytes,
+    uploadedAt: today,
+    playbackRate: 0.9,
+    presetTag: 'Sore 0.9x',
+  };
+
   return {
-    activeSoundMode: 'tts',
-    activeAudioId: null,
-    audios: [],
+    items: [original, pagi, siang, sore],
+    slotMap: {
+      pagi: pagi.id,
+      siang: siang.id,
+      sore: sore.id,
+      broadcast: original.id,
+    },
+  };
+}
+
+function createBundledDefaultAudios() {
+  return generateAudioVariationsFromBase(
+    {
+      label: 'Suara Catatanku',
+      fileName: 'sound-notifikasi.mp3',
+      mimeType: 'audio/mpeg',
+      dataUrl: BUNDLED_CUSTOM_SOUND_URL,
+      sizeBytes: 268548,
+    },
+    'bundled-default',
+  );
+}
+
+export function createDefaultAdminNotificationConfig(): AdminNotificationSystemConfig {
+  const bundled = createBundledDefaultAudios();
+  return {
+    activeSoundMode: 'custom_audio',
+    activeAudioId: bundled.items[0].id,
+    audios: bundled.items,
+    slotAudioMap: bundled.slotMap,
     templates: {
       pagi: { ...READY_INDONESIAN_TEMPLATES.pagi },
       siang: { ...READY_INDONESIAN_TEMPLATES.siang },
@@ -75,6 +169,10 @@ export function createDefaultAdminNotificationConfig(): AdminNotificationSystemC
     },
     updatedAt: new Date().toISOString(),
   };
+}
+
+function isValidAudioSource(src: string): boolean {
+  return src.startsWith('data:audio/') || src.startsWith('/sounds/');
 }
 
 function normalizeConfig(raw: unknown): AdminNotificationSystemConfig {
@@ -89,26 +187,48 @@ function normalizeConfig(raw: unknown): AdminNotificationSystemConfig {
       ? obj.activeSoundMode
       : base.activeSoundMode;
 
-  const audios: AdminNotificationAudioItem[] = Array.isArray(obj.audios)
-    ? obj.audios.filter(
-        (item): item is AdminNotificationAudioItem =>
-          Boolean(
-            item &&
-              typeof item.id === 'string' &&
-              typeof item.label === 'string' &&
-              typeof item.dataUrl === 'string' &&
-              item.dataUrl.startsWith('data:audio/'),
-          ),
-      )
+  const parsedAudios: AdminNotificationAudioItem[] = Array.isArray(obj.audios)
+    ? obj.audios
+        .filter(
+          (item): item is AdminNotificationAudioItem =>
+            Boolean(
+              item &&
+                typeof item.id === 'string' &&
+                typeof item.label === 'string' &&
+                typeof item.dataUrl === 'string' &&
+                isValidAudioSource(item.dataUrl),
+            ),
+        )
+        .map((item) => ({
+          ...item,
+          playbackRate:
+            typeof item.playbackRate === 'number' && Number.isFinite(item.playbackRate)
+              ? Math.max(0.7, Math.min(1.5, item.playbackRate))
+              : 1.0,
+        }))
     : [];
+
+  const audios = parsedAudios.length > 0 ? parsedAudios : base.audios;
 
   const activeAudioId =
     typeof obj.activeAudioId === 'string' && audios.some((a) => a.id === obj.activeAudioId)
       ? obj.activeAudioId
       : audios[0]?.id ?? null;
 
-  const rawTemplates = obj.templates && typeof obj.templates === 'object' ? obj.templates : undefined;
   const slots: AdminTemplateSlot[] = ['pagi', 'siang', 'sore', 'broadcast'];
+  const rawSlotMap =
+    obj.slotAudioMap && typeof obj.slotAudioMap === 'object' ? obj.slotAudioMap : undefined;
+  const slotAudioMap: Record<AdminTemplateSlot, string | null> = { ...base.slotAudioMap };
+  for (const slot of slots) {
+    const mappedId = rawSlotMap?.[slot];
+    if (typeof mappedId === 'string' && audios.some((a) => a.id === mappedId)) {
+      slotAudioMap[slot] = mappedId;
+    } else if (slotAudioMap[slot] && !audios.some((a) => a.id === slotAudioMap[slot])) {
+      slotAudioMap[slot] = activeAudioId;
+    }
+  }
+
+  const rawTemplates = obj.templates && typeof obj.templates === 'object' ? obj.templates : undefined;
   const templates = { ...base.templates };
   for (const slot of slots) {
     const item = rawTemplates?.[slot];
@@ -125,9 +245,30 @@ function normalizeConfig(raw: unknown): AdminNotificationSystemConfig {
     activeSoundMode: validMode,
     activeAudioId,
     audios,
+    slotAudioMap,
     templates,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : base.updatedAt,
   };
+}
+
+export function getAudioForSlot(
+  config: AdminNotificationSystemConfig,
+  slot: AdminTemplateSlot,
+): AdminNotificationAudioItem | null {
+  try {
+    const mappedId = config.slotAudioMap?.[slot];
+    if (mappedId) {
+      const found = config.audios.find((a) => a.id === mappedId);
+      if (found) return found;
+    }
+    if (config.activeAudioId) {
+      const active = config.audios.find((a) => a.id === config.activeAudioId);
+      if (active) return active;
+    }
+    return config.audios[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function loadAdminNotificationConfigLocal(): AdminNotificationSystemConfig {
@@ -241,12 +382,17 @@ export function stopCustomAudioPlayback(): void {
   }
 }
 
-export async function playAudioDataUrl(dataUrl: string, volume = 1.0): Promise<boolean> {
-  if (!dataUrl || !dataUrl.startsWith('data:audio/')) return false;
+export async function playAudioDataUrl(
+  audioSrc: string,
+  volume = 1.0,
+  playbackRate = 1.0,
+): Promise<boolean> {
+  if (!audioSrc || !isValidAudioSource(audioSrc)) return false;
   try {
     stopCustomAudioPlayback();
-    const audio = new Audio(dataUrl);
+    const audio = new Audio(audioSrc);
     audio.volume = Math.max(0.1, Math.min(1.0, volume));
+    audio.playbackRate = Math.max(0.7, Math.min(1.5, playbackRate));
     activeAudioElement = audio;
     audio.onended = () => {
       if (activeAudioElement === audio) {

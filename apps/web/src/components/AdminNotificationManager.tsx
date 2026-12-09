@@ -16,6 +16,7 @@ import {
   MAX_ADMIN_AUDIO_BYTES,
   READY_INDONESIAN_TEMPLATES,
   TEMPLATE_DYNAMIC_VARS,
+  generateAudioVariationsFromBase,
   playAudioDataUrl,
   renderNotificationTemplate,
   stopCustomAudioPlayback,
@@ -127,14 +128,14 @@ export function AdminNotificationManager({
     reader.readAsDataURL(file);
   };
 
-  const handlePreviewPlay = async (id: string, dataUrl: string) => {
+  const handlePreviewPlay = async (id: string, dataUrl: string, playbackRate = 1.0) => {
     if (playingId === id) {
       stopCustomAudioPlayback();
       setPlayingId(null);
       return;
     }
     setPlayingId(id);
-    const ok = await playAudioDataUrl(dataUrl, 1.0);
+    const ok = await playAudioDataUrl(dataUrl, 1.0, playbackRate);
     if (!ok) {
       setPlayingId(null);
       onError('Browser gagal memutar pratinjau audio.');
@@ -144,6 +145,66 @@ export function AdminNotificationManager({
   const handleStopAudio = () => {
     stopCustomAudioPlayback();
     setPlayingId(null);
+  };
+
+  const handleGenerateVariationsFromPending = async () => {
+    if (!pendingAudio) {
+      onError('Pilih file audio .mp3 atau .wav terlebih dahulu.');
+      return;
+    }
+    const generated = generateAudioVariationsFromBase({
+      label: audioLabel.trim() || pendingAudio.fileName.replace(/\.(mp3|wav)$/i, ''),
+      fileName: pendingAudio.fileName,
+      mimeType: pendingAudio.mimeType,
+      dataUrl: pendingAudio.dataUrl,
+      sizeBytes: pendingAudio.sizeBytes,
+    });
+    const nextConfig: AdminNotificationSystemConfig = {
+      ...config,
+      activeSoundMode: 'custom_audio',
+      activeAudioId: generated.items[0].id,
+      audios: [...generated.items, ...config.audios],
+      slotAudioMap: generated.slotMap,
+    };
+    onChangeConfig(nextConfig);
+    setPendingAudio(null);
+    setAudioLabel('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    await onSaveConfig(nextConfig);
+    onSuccess('4 variasi suara (Original, Pagi, Siang, Sore) berhasil di-generate & dipetakan!');
+  };
+
+  const handleGenerateVariationsFromExisting = async (source: AdminNotificationAudioItem) => {
+    const baseLabel = source.label.replace(/\s*-\s*(Original|Pagi Ceria|Siang Cepat|Sore Lembut)$/i, '');
+    const generated = generateAudioVariationsFromBase({
+      label: baseLabel,
+      fileName: source.fileName,
+      mimeType: source.mimeType,
+      dataUrl: source.dataUrl,
+      sizeBytes: source.sizeBytes,
+    });
+    const nextConfig: AdminNotificationSystemConfig = {
+      ...config,
+      activeSoundMode: 'custom_audio',
+      activeAudioId: generated.items[0].id,
+      audios: [...generated.items, ...config.audios],
+      slotAudioMap: generated.slotMap,
+    };
+    onChangeConfig(nextConfig);
+    await onSaveConfig(nextConfig);
+    onSuccess(`4 variasi suara dari "${baseLabel}" berhasil dibuat & dipetakan ke semua slot!`);
+  };
+
+  const handleSlotAudioChange = (slot: AdminTemplateSlot, audioId: string) => {
+    onChangeConfig({
+      ...config,
+      slotAudioMap: {
+        ...config.slotAudioMap,
+        [slot]: audioId || null,
+      },
+    });
   };
 
   const handleAddUploadedAudio = async () => {
@@ -343,7 +404,7 @@ export function AdminNotificationManager({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => handlePreviewPlay('pending', pendingAudio.dataUrl)}
+                  onClick={() => handlePreviewPlay('pending', pendingAudio.dataUrl, 1.0)}
                   className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#B8E0F6] border-2 border-[#1E3A5F] text-xs font-extrabold text-[#1E3A5F]"
                 >
                   {playingId === 'pending' ? (
@@ -364,9 +425,18 @@ export function AdminNotificationManager({
                   className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#FFB7D5] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] text-xs font-extrabold text-[#1E3A5F]"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  Simpan Suara
+                  Simpan 1 Suara
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handleGenerateVariationsFromPending}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#FFF9E6] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] text-xs font-extrabold text-[#1E3A5F]"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Generate 4 Variasi (Pagi, Siang, Sore, Broadcast)
+              </button>
             </div>
           )}
         </div>
@@ -407,13 +477,16 @@ export function AdminNotificationManager({
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-[#1E3A5F] truncate">{aud.label}</p>
                       <p className="text-[10px] text-[#1E3A5F]/70 truncate">
-                        {aud.fileName} - {formatKb(aud.sizeBytes)}
+                        {aud.fileName} - {formatKb(aud.sizeBytes)} -{' '}
+                        {aud.presetTag || `${(aud.playbackRate ?? 1.0).toFixed(2)}x`}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handlePreviewPlay(aud.id, aud.dataUrl)}
+                        onClick={() =>
+                          handlePreviewPlay(aud.id, aud.dataUrl, aud.playbackRate ?? 1.0)
+                        }
                         className="p-1.5 rounded-xl bg-[#B8E0F6] border-2 border-[#1E3A5F] text-[#1E3A5F]"
                         title="Putar pratinjau"
                       >
@@ -422,6 +495,14 @@ export function AdminNotificationManager({
                         ) : (
                           <Play className="w-3.5 h-3.5" />
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateVariationsFromExisting(aud)}
+                        className="p-1.5 rounded-xl bg-[#FFF9E6] border-2 border-[#1E3A5F] text-[#1E3A5F]"
+                        title="Generate 4 variasi dari suara ini"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
@@ -447,6 +528,64 @@ export function AdminNotificationManager({
             </div>
           )}
         </div>
+
+        {/* Pemetaan Suara per Slot (Pagi, Siang, Sore, Broadcast) */}
+        {config.audios.length > 0 && (
+          <div className="rounded-2xl border-2 border-[#1E3A5F] bg-[#EBF5FF] p-3 space-y-2">
+            <p className="text-[11px] font-extrabold text-[#1E3A5F]">
+              Pemetaan Variasi Suara per Slot Notifikasi
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {SLOT_TABS.map((slot) => {
+                const selectedId = config.slotAudioMap?.[slot.id] ?? config.activeAudioId ?? '';
+                const selectedAudio = config.audios.find((a) => a.id === selectedId);
+                return (
+                  <div
+                    key={slot.id}
+                    className="p-2 rounded-xl bg-white border border-[#1E3A5F] space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-extrabold text-[#1E3A5F]">
+                        {slot.label}
+                      </span>
+                      {selectedAudio && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePreviewPlay(
+                              `slot-${slot.id}`,
+                              selectedAudio.dataUrl,
+                              selectedAudio.playbackRate ?? 1.0,
+                            )
+                          }
+                          className="p-1 rounded-lg bg-[#FFF9E6] border border-[#1E3A5F] text-[#1E3A5F]"
+                          title={`Putar suara slot ${slot.label}`}
+                        >
+                          {playingId === `slot-${slot.id}` ? (
+                            <Square className="w-3 h-3" />
+                          ) : (
+                            <Play className="w-3 h-3" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedId}
+                      onChange={(e) => handleSlotAudioChange(slot.id, e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg bg-[#FFF9E6] border border-[#1E3A5F] text-[10px] font-bold text-[#1E3A5F]"
+                    >
+                      {config.audios.map((aud) => (
+                        <option key={aud.id} value={aud.id}>
+                          {aud.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Panel 2: Manajemen Template Teks Notifikasi */}

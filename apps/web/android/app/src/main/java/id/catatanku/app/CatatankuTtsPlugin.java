@@ -2,6 +2,7 @@ package id.catatanku.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
@@ -18,6 +19,7 @@ import java.util.Locale;
 
 @CapacitorPlugin(name = "CatatankuTts")
 public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitListener {
+    public static final String CHANNEL_CUSTOM_AUDIO = "catatanku_custom_audio_v1";
     public static final String CHANNEL_TTS_SILENT = "catatanku_tts_silent";
     public static final String CHANNEL_STANDARD_SOUND = "catatanku_standard_sound";
     public static final String CHANNEL_PUSH_SILENT = "catatanku_push_silent";
@@ -37,6 +39,24 @@ public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitLis
         if (manager == null) {
             return;
         }
+
+        // 0. Custom bundled audio channel (sound_notifikasi.mp3 in res/raw) - works even when app is closed
+        NotificationChannel customAudioChannel = new NotificationChannel(
+            CHANNEL_CUSTOM_AUDIO,
+            "Suara Custom Catatanku ID",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        customAudioChannel.setDescription("Notifikasi Catatanku ID dengan suara custom sound_notifikasi.mp3");
+        Uri customSoundUri = Uri.parse(
+            ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + context.getPackageName() + "/" + R.raw.sound_notifikasi
+        );
+        AudioAttributes customAudioAttrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        customAudioChannel.setSound(customSoundUri, customAudioAttrs);
+        customAudioChannel.enableVibration(true);
+        manager.createNotificationChannel(customAudioChannel);
 
         // 1. Silent channel for TTS mode (no default Android "ting" sound)
         NotificationChannel ttsChannel = new NotificationChannel(

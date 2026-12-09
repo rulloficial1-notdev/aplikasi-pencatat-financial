@@ -9,6 +9,13 @@ import {
   type FinancialSummarySnapshot,
   type NotificationPreferences,
 } from '../lib/notifications';
+import {
+  BUNDLED_CUSTOM_SOUND_URL,
+  getAudioForSlot,
+  loadAdminNotificationConfigLocal,
+  playAudioDataUrl,
+  stopCustomAudioPlayback,
+} from '../lib/adminNotificationConfig';
 import { CatAvatarSvg } from './PastelIllustrations';
 
 interface NotificationSettingsModalProps {
@@ -38,6 +45,7 @@ export function NotificationSettingsModal({
   };
 
   const handlePreviewSpeech = async () => {
+    stopCustomAudioPlayback();
     await speakNotificationText(preview.speechText, {
       rate: prefs.ttsRate,
       volume: prefs.ttsVolume,
@@ -46,7 +54,19 @@ export function NotificationSettingsModal({
     });
   };
 
+  const handlePreviewCustomSound = async () => {
+    await stopNotificationSpeech();
+    const adminCfg = loadAdminNotificationConfigLocal();
+    const slotAudio = getAudioForSlot(adminCfg, 'pagi');
+    await playAudioDataUrl(
+      slotAudio?.dataUrl || BUNDLED_CUSTOM_SOUND_URL,
+      prefs.ttsVolume,
+      slotAudio?.playbackRate ?? 1.0,
+    );
+  };
+
   const handleStopSpeech = async () => {
+    stopCustomAudioPlayback();
     await stopNotificationSpeech();
   };
 
@@ -91,11 +111,22 @@ export function NotificationSettingsModal({
             <span>Mode Suara Notifikasi</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => update('soundMode', 'custom_audio')}
+              className={`py-2 px-1.5 rounded-xl border-2 border-[#1E3A5F] text-[10px] font-extrabold transition ${
+                prefs.soundMode === 'custom_audio'
+                  ? 'bg-[#B8E0F6] text-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
+                  : 'bg-white text-[#1E3A5F]/75'
+              }`}
+            >
+              Suara Custom
+            </button>
             <button
               type="button"
               onClick={() => onChange({ ...prefs, soundMode: 'tts', ttsEnabled: true })}
-              className={`py-2 px-2 rounded-xl border-2 border-[#1E3A5F] text-[11px] font-extrabold transition ${
+              className={`py-2 px-1.5 rounded-xl border-2 border-[#1E3A5F] text-[10px] font-extrabold transition ${
                 prefs.soundMode === 'tts'
                   ? 'bg-[#FFB7D5] text-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
                   : 'bg-white text-[#1E3A5F]/75'
@@ -106,21 +137,34 @@ export function NotificationSettingsModal({
             <button
               type="button"
               onClick={() => update('soundMode', 'standard')}
-              className={`py-2 px-2 rounded-xl border-2 border-[#1E3A5F] text-[11px] font-extrabold transition ${
+              className={`py-2 px-1.5 rounded-xl border-2 border-[#1E3A5F] text-[10px] font-extrabold transition ${
                 prefs.soundMode === 'standard'
-                  ? 'bg-[#B8E0F6] text-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
+                  ? 'bg-[#FFF9E6] text-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
                   : 'bg-white text-[#1E3A5F]/75'
               }`}
             >
-              Suara Standar
+              Standar HP
             </button>
           </div>
 
           <p className="text-[10px] leading-relaxed text-[#1E3A5F]/80">
-            {prefs.soundMode === 'tts'
-              ? 'Channel hening aktif (tanpa bunyi ting bawaan Android), ringkasan dibacakan dengan suara bahasa Indonesia.'
-              : 'Menggunakan nada notifikasi standar perangkat Android.'}
+            {prefs.soundMode === 'custom_audio'
+              ? 'Memakai suara custom sound_notifikasi.mp3 bawaan APK (berbunyi aktif walau aplikasi ditutup) & variasi slot dari Admin.'
+              : prefs.soundMode === 'tts'
+                ? 'Channel hening aktif (tanpa bunyi ting bawaan Android), ringkasan dibacakan dengan suara bahasa Indonesia.'
+                : 'Menggunakan nada notifikasi standar perangkat Android.'}
           </p>
+
+          {prefs.soundMode === 'custom_audio' && (
+            <button
+              type="button"
+              onClick={handlePreviewCustomSound}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl bg-[#B8E0F6] border-2 border-[#1E3A5F] text-[11px] font-extrabold text-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Putar Pratinjau Suara Custom
+            </button>
+          )}
 
           <label className="flex items-center justify-between p-2 rounded-xl bg-white border border-[#1E3A5F] text-[11px] font-bold text-[#1E3A5F]">
             <span className="flex items-center gap-1.5">

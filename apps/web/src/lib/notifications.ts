@@ -4,14 +4,16 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { getToken, onMessage } from 'firebase/messaging';
 import { getFirebaseMessaging } from './firebase';
 import {
+  BUNDLED_CUSTOM_SOUND_URL,
   fetchAdminNotificationConfig,
+  getAudioForSlot,
   loadAdminNotificationConfigLocal,
   playAudioDataUrl,
   renderNotificationTemplate,
   type AdminTemplateSlot,
 } from './adminNotificationConfig';
 
-export type NotificationSoundMode = 'tts' | 'standard';
+export type NotificationSoundMode = 'custom_audio' | 'tts' | 'standard';
 export type ReminderPeriod = 'pagi' | 'siang' | 'sore' | 'tes';
 
 export interface NotificationPreferences {
@@ -48,6 +50,7 @@ export interface FinancialSummarySnapshot {
 
 export const NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v2';
 
+export const CHANNEL_CUSTOM_AUDIO = 'catatanku_custom_audio_v1';
 export const CHANNEL_TTS_SILENT = 'catatanku_tts_silent';
 export const CHANNEL_STANDARD_SOUND = 'catatanku_standard_sound';
 export const CHANNEL_PUSH_SILENT = 'catatanku_push_silent';
@@ -59,7 +62,7 @@ export const EVENING_NOTIF_ID = 203;
 export const TEST_NOTIF_ID = 901;
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
-  soundMode: 'tts',
+  soundMode: 'custom_audio',
   ttsEnabled: true,
   ttsRate: 1.0,
   ttsVolume: 1.0,
@@ -111,7 +114,12 @@ export function loadNotificationPreferences(): NotificationPreferences {
     return {
       ...DEFAULT_NOTIFICATION_PREFS,
       ...parsed,
-      soundMode: parsed.soundMode === 'standard' ? 'standard' : 'tts',
+      soundMode:
+        parsed.soundMode === 'standard' ||
+        parsed.soundMode === 'tts' ||
+        parsed.soundMode === 'custom_audio'
+          ? parsed.soundMode
+          : DEFAULT_NOTIFICATION_PREFS.soundMode,
       ttsRate:
         typeof parsed.ttsRate === 'number' && Number.isFinite(parsed.ttsRate)
           ? Math.max(0.7, Math.min(1.4, parsed.ttsRate))
@@ -271,15 +279,18 @@ export async function syncAdminNotificationConfig(): Promise<void> {
 async function playConfiguredNotificationAudio(
   speechText: string,
   prefs: NotificationPreferences,
+  slot: AdminTemplateSlot = 'broadcast',
 ): Promise<void> {
   try {
     const adminCfg = loadAdminNotificationConfigLocal();
-    if (adminCfg.activeSoundMode === 'custom_audio' && adminCfg.activeAudioId) {
-      const audio = adminCfg.audios.find((a) => a.id === adminCfg.activeAudioId);
-      if (audio?.dataUrl) {
-        const played = await playAudioDataUrl(audio.dataUrl, prefs.ttsVolume);
-        if (played) return;
-      }
+    const shouldPlayCustom =
+      prefs.soundMode === 'custom_audio' || adminCfg.activeSoundMode === 'custom_audio';
+    if (shouldPlayCustom) {
+      const slotAudio = getAudioForSlot(adminCfg, slot);
+      const src = slotAudio?.dataUrl || BUNDLED_CUSTOM_SOUND_URL;
+      const rate = slotAudio?.playbackRate ?? 1.0;
+      const played = await playAudioDataUrl(src, prefs.ttsVolume, rate);
+      if (played) return;
     }
   } catch {
     // Fallback to TTS below
@@ -302,6 +313,19 @@ export async function ensureAndroidChannels(): Promise<void> {
     await CatatankuTts.ensureNotificationChannels();
   } catch {
     // Fall back to Capacitor plugin channel creation below
+  }
+
+  try {
+    await LocalNotifications.createChannel({
+      id: CHANNEL_CUSTOM_AUDIO,
+      name: 'Suara Custom Catatanku ID',
+      description: 'Notifikasi Catatanku ID dengan suara custom sound_notifikasi.mp3',
+      importance: 4,
+      sound: 'sound_notifikasi.mp3',
+      vibration: true,
+    });
+  } catch {
+    // Ignore if unsupported
   }
 
   try {
@@ -466,8 +490,12 @@ export async function scheduleDailyLocalNotifications(
       ],
     }).catch(() => {});
 
-    const useSilentChannel = prefs.soundMode === 'tts';
-    const channelId = useSilentChannel ? CHANNEL_TTS_SILENT : CHANNEL_STANDARD_SOUND;
+    const channelId =
+      prefs.soundMode === 'custom_audio'
+        ? CHANNEL_CUSTOM_AUDIO
+        : prefs.soundMode === 'tts'
+          ? CHANNEL_TTS_SILENT
+          : CHANNEL_STANDARD_SOUND;
 
     const notificationsToSchedule: LocalNotificationSchema[] = [];
 
@@ -523,7 +551,9 @@ export async function scheduleDailyLocalNotifications(
         },
         schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
       };
-      if (!useSilentChannel) {
+      if (prefs.soundMode === 'custom_audio') {
+        item.sound = 'sound_notifikasi.mp3';
+      } else if (prefs.soundMode === 'standard') {
         item.sound = 'default';
       }
       notificationsToSchedule.push(item);
@@ -556,7 +586,14 @@ export async function sendTestNotification(
   const summaryText = options?.summaryText || 'Tes Ringkasan Catatanku ID';
   const speechText = options?.speechText || `${title}. ${largeBody}`;
   const useSilentChannel = prefs.soundMode === 'tts';
-  const shouldSpeak = prefs.ttsEnabled || prefs.soundMode === 'tts';
+  const shouldPlayForegroundAudio =
+    prefs.soundMode === 'custom_audio' || prefs.ttsEnabled || prefs.soundMode === 'tts';
+  const targetChannelId =
+    prefs.soundMode === 'custom_audio'
+      ? CHANNEL_CUSTOM_AUDIO
+      : prefs.soundMode === 'tts'
+        ? CHANNEL_TTS_SILENT
+        : CHANNEL_STANDARD_SOUND;
 
   try {
     if (isNativeCapacitor()) {
@@ -577,7 +614,7 @@ export async function sendTestNotification(
         body,
         largeBody,
         summaryText,
-        channelId: useSilentChannel ? CHANNEL_TTS_SILENT : CHANNEL_STANDARD_SOUND,
+        channelId: targetChannelId,
         extra: {
           period: 'tes',
           speechText,
@@ -585,14 +622,18 @@ export async function sendTestNotification(
         },
         schedule: { at: new Date(Date.now() + 300) },
       };
-      if (!useSilentChannel) {
+      if (prefs.soundMode === 'custom_audio') {
+        notif.sound = 'sound_notifikasi.mp3';
+      } else if (prefs.soundMode === 'standard') {
         notif.sound = 'default';
       }
 
       await LocalNotifications.schedule({ notifications: [notif] });
 
-      if (shouldSpeak) {
-        await playConfiguredNotificationAudio(speechText, prefs);
+      // For custom_audio on native Android, the notification channel itself plays sound_notifikasi.mp3,
+      // so we only trigger JS TTS when in TTS mode (avoids double audio playback).
+      if (prefs.soundMode === 'tts' && prefs.ttsEnabled) {
+        await playConfiguredNotificationAudio(speechText, prefs, 'broadcast');
       }
       return true;
     }
@@ -603,16 +644,16 @@ export async function sendTestNotification(
         body: largeBody,
         icon: '/app-icon.svg',
         tag: 'catatanku-test-notif',
-        silent: useSilentChannel,
+        silent: useSilentChannel || prefs.soundMode === 'custom_audio',
       });
       shownWebNotif = true;
     }
 
-    if (shouldSpeak) {
-      await playConfiguredNotificationAudio(speechText, prefs);
+    if (shouldPlayForegroundAudio) {
+      await playConfiguredNotificationAudio(speechText, prefs, 'broadcast');
     }
 
-    return shownWebNotif || shouldSpeak;
+    return shownWebNotif || shouldPlayForegroundAudio;
   } catch {
     return false;
   } finally {
@@ -705,7 +746,12 @@ export async function listenForegroundMessages(
   onPayload: (title: string, body: string) => void,
   getPrefs: () => NotificationPreferences = loadNotificationPreferences,
 ): Promise<() => void> {
-  const handleIncoming = (title: string, body: string, speechOverride?: string) => {
+  const handleIncoming = (
+    title: string,
+    body: string,
+    speechOverride?: string,
+    slot: AdminTemplateSlot = 'broadcast',
+  ) => {
     const signature = `${title}|${body}`;
     const now = Date.now();
     const isDuplicate = signature === lastDeliveredSignature && now - lastDeliveredAt < 4000;
@@ -718,7 +764,7 @@ export async function listenForegroundMessages(
 
     const prefs = getPrefs();
     const textToRead = speechOverride || `${title}. ${body}`;
-    void playConfiguredNotificationAudio(textToRead, prefs);
+    void playConfiguredNotificationAudio(textToRead, prefs, slot);
   };
 
   if (isNativeCapacitor()) {
@@ -735,7 +781,12 @@ export async function listenForegroundMessages(
         notification.extra && typeof notification.extra.speechText === 'string'
           ? notification.extra.speechText
           : undefined;
-      handleIncoming(title, body, extraSpeech);
+      const periodRaw = notification.extra?.period;
+      const slot: AdminTemplateSlot =
+        periodRaw === 'pagi' || periodRaw === 'siang' || periodRaw === 'sore'
+          ? periodRaw
+          : 'broadcast';
+      handleIncoming(title, body, extraSpeech, slot);
     }).catch(() => null);
 
     const localTapHandle = await LocalNotifications.addListener(
