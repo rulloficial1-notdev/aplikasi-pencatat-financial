@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Banknote,
@@ -7,6 +7,7 @@ import {
   Coffee,
   CreditCard,
   Download,
+  HelpCircle,
   Home,
   Pencil,
   PieChart,
@@ -143,6 +144,11 @@ export function App() {
     setTabLoading(true);
     setTimeout(() => setTabLoading(false), 550);
   }
+
+  const navigateTabForTour = useCallback((next: Tab) => {
+    setTabLoading(false);
+    setTab(next);
+  }, []);
   const [wallets, setWallets] = useState<Wallet[]>(() => createEmptyFinanceSnapshot().wallets);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [debts, setDebts] = useState<DebtItem[]>([]);
@@ -271,8 +277,45 @@ export function App() {
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
   const [newGoalCurrent, setNewGoalCurrent] = useState('0');
-  const [tutorialOpen, setTutorialOpen] = useState(true);
-  const [welcomeOpen, setWelcomeOpen] = useState(true);
+  const [adjustWalletTarget, setAdjustWalletTarget] = useState<Wallet | null>(null);
+  const [adjustWalletAmount, setAdjustWalletAmount] = useState('');
+  const [budgetModalOpen, setBudgetModalOpen] = useState(false);
+  const [newBudgetCategory, setNewBudgetCategory] = useState('Makan');
+  const [newBudgetLimit, setNewBudgetLimit] = useState('');
+  const [depositGoalTarget, setDepositGoalTarget] = useState<(typeof INITIAL_GOALS)[number] | null>(null);
+  const [depositGoalAmount, setDepositGoalAmount] = useState('100.000');
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [isNewRegisteredUser, setIsNewRegisteredUser] = useState(false);
+
+  useEffect(() => {
+    if (!authReady || enteringApp || (!user && !guestMode)) return;
+    const userKey = user ? user.uid : 'guest';
+    const tutorialDoneKey = `catatku_tutorial_done_${userKey}`;
+    const freshRegUid = localStorage.getItem('catatku_fresh_register_uid');
+    const isFreshRegistration = Boolean(user && freshRegUid === user.uid);
+    const hasCompletedTutorial = localStorage.getItem(tutorialDoneKey) === 'true';
+
+    if (isFreshRegistration || !hasCompletedTutorial) {
+      setIsNewRegisteredUser(isFreshRegistration || !hasCompletedTutorial);
+      setWelcomeOpen(true);
+    }
+  }, [authReady, enteringApp, user, guestMode]);
+
+  function markTutorialCompleted() {
+    const userKey = user ? user.uid : 'guest';
+    localStorage.setItem(`catatku_tutorial_done_${userKey}`, 'true');
+    localStorage.setItem('catatku_tutorial_done', 'true');
+    localStorage.removeItem('catatku_fresh_register_uid');
+  }
+
+  function startInteractiveTour() {
+    closeAllFormModals();
+    setWelcomeOpen(false);
+    setTabLoading(false);
+    setTab('home');
+    setTutorialOpen(true);
+  }
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
@@ -556,6 +599,9 @@ export function App() {
     setGoalModalOpen(false);
     setDebtModalOpen(false);
     setAddWalletOpen(false);
+    setAdjustWalletTarget(null);
+    setBudgetModalOpen(false);
+    setDepositGoalTarget(null);
     setProfileModalOpen(false);
     setNotifModalOpen(false);
     setLogoutModalOpen(false);
@@ -702,6 +748,7 @@ export function App() {
         </div>
 
         <button
+          data-tour="add-tx-btn"
           onClick={() => setModalOpen(true)}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-sky-200 hover:bg-sky-300 text-sky-950 font-semibold text-sm transition shadow-sm"
         >
@@ -735,6 +782,14 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={startInteractiveTour}
+                title="Lihat Panduan Cara Pakai"
+                className="p-2.5 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-amber-700 transition"
+              >
+                <HelpCircle className="w-5 h-5" />
+              </button>
               <button
                 onClick={handleRequestPushNotification}
                 title="Aktifkan Notifikasi Harian"
@@ -819,7 +874,10 @@ export function App() {
             <>
               {/* Top Grid */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-7 rounded-3xl bg-white p-6 border-2 border-[#B8E0F6] shadow-sm relative overflow-hidden">
+                <div
+                  data-tour="balance-card"
+                  className="lg:col-span-7 rounded-3xl bg-white p-6 border-2 border-[#B8E0F6] shadow-sm relative overflow-hidden"
+                >
                   <div className="absolute right-3 top-2 pointer-events-none">
                     <CatCoinMascotSvg />
                   </div>
@@ -831,6 +889,9 @@ export function App() {
                     <h2 className="text-3xl sm:text-4xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
                       {formatRupiah(totalBalance)}
                     </h2>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Total catatan semua dompetmu (bukan rekening bank asli)
+                    </p>
 
                     <div className="grid grid-cols-2 gap-3 mt-6">
                       <div className="rounded-2xl bg-[#EBF5FF] p-3.5 border border-[#B8E0F6]">
@@ -877,7 +938,7 @@ export function App() {
                           </p>
                           <button
                             type="button"
-                            onClick={() => setModalOpen(true)}
+                            onClick={() => setAddWalletOpen(true)}
                             className="mt-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-[#1E3A5F]/30 text-[11px] font-bold text-[#1E3A5F] hover:bg-sky-50 transition"
                           >
                             + Tambah Dompet
@@ -1040,33 +1101,18 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-4">
+                <div
+                  data-tour="budget-card"
+                  className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-4"
+                >
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-[#1E3A5F]">Anggaran Bulan Ini</h3>
                     <button
                       type="button"
-                      onClick={async () => {
-                        const current = financeRef.current;
-                        const newBudget = {
-                          id: 'b-' + Date.now(),
-                          category: 'Makan & Minum',
-                          limit: 500000,
-                          accent: (current.budgets.length % 2 === 0 ? 'sky' : 'pink') as 'sky' | 'pink',
-                        };
-                        try {
-                          await commitFinanceChange(
-                            {
-                              ...current,
-                              budgets: [...current.budgets, newBudget],
-                            },
-                            () => apiClient.createBudget(newBudget),
-                          );
-                          setSaveNotif('Anggaran baru berhasil disimpan!');
-                        } catch (err: unknown) {
-                          setErrorNotif(
-                            err instanceof Error ? err.message : 'Gagal menyimpan anggaran baru.',
-                          );
-                        }
+                      onClick={() => {
+                        setNewBudgetCategory('Makan');
+                        setNewBudgetLimit('');
+                        setBudgetModalOpen(true);
                       }}
                       className="text-xs font-bold text-[#0369A1] bg-[#EBF5FF] px-2.5 py-1 rounded-full border border-[#B8E0F6]"
                     >
@@ -1110,7 +1156,10 @@ export function App() {
           )}
 
           {tab === 'reports' && (
-            <section className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5">
+            <section
+              data-tour="reports-section"
+              className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5"
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-extrabold text-[#1E3A5F] text-lg">Laporan Keuangan</h3>
@@ -1268,7 +1317,10 @@ export function App() {
           )}
 
           {tab === 'wallets' && (
-            <section className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5 overflow-hidden">
+            <section
+              data-tour="wallets-section"
+              className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5 overflow-hidden"
+            >
               <svg className="absolute bottom-2 right-3 w-14 opacity-45 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
                 <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#E0F2FE" stroke="#1E3A5F" strokeWidth="2.5" strokeLinejoin="round" />
               </svg>
@@ -1330,29 +1382,8 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            setConfirmAction({
-                              title: `Reset saldo ${w.name} ke Rp 0?`,
-                              description: 'Saldo dompet ini akan disesuaikan menjadi Rp 0.',
-                              confirmLabel: 'Setujui',
-                              onConfirm: async () => {
-                                setConfirmAction(null);
-                                try {
-                                  const current = financeRef.current;
-                                  const nextWallets = current.wallets.map((item) =>
-                                    item.id === w.id ? { ...item, balance: 0 } : item,
-                                  );
-                                  await commitFinanceChange(
-                                    { ...current, wallets: nextWallets },
-                                    () => updateWalletBalanceApi(w.id, 0),
-                                  );
-                                  setSaveNotif(`Saldo ${w.name} berhasil disesuaikan!`);
-                                } catch (err: unknown) {
-                                  setErrorNotif(
-                                    err instanceof Error ? err.message : 'Gagal menyesuaikan saldo.',
-                                  );
-                                }
-                              },
-                            });
+                            setAdjustWalletTarget(w);
+                            setAdjustWalletAmount(w.balance > 0 ? formatNominalInput(String(w.balance)) : '');
                           }}
                           className="flex-1 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-600 font-semibold text-[11px] border border-slate-200 transition"
                         >
@@ -1367,7 +1398,7 @@ export function App() {
           )}
 
           {tab === 'goals' && (
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section data-tour="goals-section" className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-4 overflow-hidden">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-extrabold text-[#1E3A5F] text-lg">Target Tabungan</h3>
@@ -1401,35 +1432,10 @@ export function App() {
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                title: `Setor Rp 100.000 ke ${g.name}?`,
-                                description: 'Tabunganmu akan bertambah Rp 100.000.',
-                                confirmLabel: 'Setujui',
-                                onConfirm: async () => {
-                                  setConfirmAction(null);
-                                  try {
-                                    const current = financeRef.current;
-                                    const nextGoals = current.goals.map((item) =>
-                                      item.id === g.id
-                                        ? { ...item, current: item.current + 100000 }
-                                        : item,
-                                    );
-                                    await commitFinanceChange(
-                                      { ...current, goals: nextGoals },
-                                      () => apiClient.depositGoal(g.id, 100000),
-                                    );
-                                    setSaveNotif(`Berhasil setor ke ${g.name}!`);
-                                  } catch (err: unknown) {
-                                    setErrorNotif(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Gagal menyimpan setoran target.',
-                                    );
-                                  }
-                                },
-                              })
-                            }
+                            onClick={() => {
+                              setDepositGoalTarget(g);
+                              setDepositGoalAmount('100.000');
+                            }}
                             className="px-3 py-1 rounded-full bg-pink-300 hover:bg-pink-400 text-white font-bold text-[11px] transition border-b-2 border-pink-400 whitespace-nowrap"
                           >
                             Setor
@@ -1563,6 +1569,7 @@ export function App() {
             <path d="M48 15l-3-7-6 6z" fill="#FFB7D5" />
           </svg>
           <button
+            data-tour="add-tx-btn"
             onClick={() => {
               setEditingTxId(null);
               setTxTitle('');
@@ -2089,7 +2096,277 @@ export function App() {
             >
               Simpan Perubahan
             </button>
+
+            <button
+              type="button"
+              onClick={startInteractiveTour}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              Lihat Tutorial Panduan Lagi
+            </button>
           </div>
+        </div>
+      )}
+
+      {/* Sesuaikan Saldo Dompet Modal */}
+      {adjustWalletTarget && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setAdjustWalletTarget(null)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const nextBal = parseNominal(adjustWalletAmount);
+              const target = adjustWalletTarget;
+              try {
+                const current = financeRef.current;
+                const nextWallets = current.wallets.map((item) =>
+                  item.id === target.id ? { ...item, balance: nextBal } : item,
+                );
+                await commitFinanceChange(
+                  { ...current, wallets: nextWallets },
+                  () => updateWalletBalanceApi(target.id, nextBal),
+                );
+                setAdjustWalletTarget(null);
+                setSaveNotif(`Saldo ${target.name} diatur ke ${formatRupiah(nextBal)}!`);
+              } catch (err: unknown) {
+                setErrorNotif(
+                  err instanceof Error ? err.message : 'Gagal menyesuaikan saldo dompet.',
+                );
+              }
+            }}
+            className="bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#B8E0F6] shadow-xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-[#1E3A5F] text-base">
+                Atur Saldo {adjustWalletTarget.name}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setAdjustWalletTarget(null)}
+                className="p-1 rounded-full bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Masukkan jumlah uang yang kamu punya di <span className="font-bold text-[#1E3A5F]">{adjustWalletTarget.name}</span> saat ini (untuk isi saldo awal atau koreksi).
+            </p>
+            <div className="relative">
+              <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">Rp</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="Misal: 500.000"
+                value={adjustWalletAmount}
+                onChange={(e) => setAdjustWalletAmount(formatNominalInput(e.target.value))}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setAdjustWalletAmount('0')}
+                className="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition"
+              >
+                Reset Rp 0
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+              >
+                Simpan Saldo
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Tambah Anggaran Bulan Ini Modal */}
+      {budgetModalOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setBudgetModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const limit = parseNominal(newBudgetLimit);
+              if (!limit || limit <= 0) {
+                setErrorNotif('Masukkan batas anggaran yang valid ya!');
+                return;
+              }
+              const current = financeRef.current;
+              const existing = current.budgets.find((b) => b.category === newBudgetCategory);
+              const newBudget = {
+                id: existing ? existing.id : 'b-' + Date.now(),
+                category: newBudgetCategory,
+                limit,
+                accent: (existing
+                  ? existing.accent
+                  : current.budgets.length % 2 === 0
+                    ? 'sky'
+                    : 'pink') as 'sky' | 'pink',
+              };
+              const nextBudgets = existing
+                ? current.budgets.map((b) => (b.id === existing.id ? newBudget : b))
+                : [...current.budgets, newBudget];
+              try {
+                await commitFinanceChange(
+                  { ...current, budgets: nextBudgets },
+                  () => apiClient.createBudget(newBudget),
+                );
+                setBudgetModalOpen(false);
+                setNewBudgetLimit('');
+                setSaveNotif(`Anggaran ${newBudgetCategory} berhasil disimpan!`);
+              } catch (err: unknown) {
+                setErrorNotif(
+                  err instanceof Error ? err.message : 'Gagal menyimpan anggaran baru.',
+                );
+              }
+            }}
+            className="bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#B8E0F6] shadow-xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-[#1E3A5F] text-base">Atur Anggaran</h4>
+              <button
+                type="button"
+                onClick={() => setBudgetModalOpen(false)}
+                className="p-1 rounded-full bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1.5">
+                Kategori Pengeluaran
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {['Makan', 'Jajan', 'Transport', 'Keperluan', 'Game'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setNewBudgetCategory(cat)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                      newBudgetCategory === cat
+                        ? 'bg-[#FFF0F6] border-[#FFB7D5] text-[#9D174D]'
+                        : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                Batas Maksimal Bulan Ini (Rp)
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">Rp</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  placeholder="Misal: 500.000"
+                  value={newBudgetLimit}
+                  onChange={(e) => setNewBudgetLimit(formatNominalInput(e.target.value))}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold text-[#1E3A5F] focus:outline-none focus:border-sky-300"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+            >
+              Simpan Anggaran
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Setor Target Tabungan Modal */}
+      {depositGoalTarget && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setDepositGoalTarget(null)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const amt = parseNominal(depositGoalAmount);
+              if (!amt || amt <= 0) {
+                setErrorNotif('Masukkan nominal setoran yang valid ya!');
+                return;
+              }
+              const target = depositGoalTarget;
+              try {
+                const current = financeRef.current;
+                const nextGoals = current.goals.map((item) =>
+                  item.id === target.id ? { ...item, current: item.current + amt } : item,
+                );
+                await commitFinanceChange(
+                  { ...current, goals: nextGoals },
+                  () => apiClient.depositGoal(target.id, amt),
+                );
+                setDepositGoalTarget(null);
+                setSaveNotif(`Berhasil setor ${formatRupiah(amt)} ke ${target.name}!`);
+              } catch (err: unknown) {
+                setErrorNotif(
+                  err instanceof Error ? err.message : 'Gagal menyimpan setoran target.',
+                );
+              }
+            }}
+            className="bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#B8E0F6] shadow-xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-[#1E3A5F] text-base truncate pr-2">
+                Setor ke {depositGoalTarget.name}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setDepositGoalTarget(null)}
+                className="p-1 rounded-full bg-slate-100 text-slate-500 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="relative">
+              <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">Rp</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                placeholder="100.000"
+                value={depositGoalAmount}
+                onChange={(e) => setDepositGoalAmount(formatNominalInput(e.target.value))}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[50000, 100000, 250000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setDepositGoalAmount(formatNominalInput(String(preset)))}
+                  className="py-1.5 rounded-xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] text-[11px] font-bold transition"
+                >
+                  +{preset / 1000}rb
+                </button>
+              ))}
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+            >
+              Simpan Setoran
+            </button>
+          </form>
         </div>
       )}
 
@@ -2099,16 +2376,24 @@ export function App() {
       {welcomeOpen && (
         <WelcomeUserModal
           userName={profileName || user?.displayName || 'Kakak'}
-          onClose={() => setWelcomeOpen(false)}
+          isNewUser={isNewRegisteredUser}
+          onStartTour={startInteractiveTour}
+          onClose={() => {
+            markTutorialCompleted();
+            setWelcomeOpen(false);
+          }}
         />
       )}
 
-      {/* Interactive Onboarding Tutorial Modal */}
+      {/* Interactive Guided Spotlight & Visual Tutorial Walkthrough */}
       {!welcomeOpen && tutorialOpen && (
         <TutorialModal
+          activeTab={tab}
+          onNavigateTab={navigateTabForTour}
           onClose={() => {
-            localStorage.setItem('catatku_tutorial_done', 'true');
+            markTutorialCompleted();
             setTutorialOpen(false);
+            setTab('home');
           }}
         />
       )}

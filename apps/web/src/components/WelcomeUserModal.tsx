@@ -2,10 +2,17 @@ import { CatAvatarSvg } from './PastelIllustrations';
 
 interface WelcomeUserModalProps {
   userName: string;
+  isNewUser?: boolean;
+  onStartTour: () => void;
   onClose: () => void;
 }
 
-export function WelcomeUserModal({ userName, onClose }: WelcomeUserModalProps) {
+export function WelcomeUserModal({
+  userName,
+  isNewUser = false,
+  onStartTour,
+  onClose,
+}: WelcomeUserModalProps) {
   const displayName = userName.trim() || 'Kakak';
 
   return (
@@ -59,16 +66,33 @@ export function WelcomeUserModal({ userName, onClose }: WelcomeUserModalProps) {
           Halo, <span className="text-pink-500">{displayName}</span>!
         </h4>
         <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-          Selamat datang di <span className="font-bold text-[#1E3A5F]">Catatanku ID</span>! Yuk, seruput es matcha dulu sambil catat keuanganmu hari ini biar makin rapi dan tenang!
+          {isNewUser ? (
+            <>
+              Yeay, akunmu di <span className="font-bold text-[#1E3A5F]">Catatanku ID</span> sudah siap! Mau lihat <span className="font-semibold text-pink-500">panduan singkat + contoh layar</span> cara pakainya dulu? Cuma 1 menit kok!
+            </>
+          ) : (
+            <>
+              Selamat datang di <span className="font-bold text-[#1E3A5F]">Catatanku ID</span>! Yuk, seruput es matcha dulu sambil catat keuanganmu hari ini biar makin rapi dan tenang!
+            </>
+          )}
         </p>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-5 w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400"
-        >
-          Mulai Mencatat!
-        </button>
+        <div className="mt-5 space-y-2">
+          <button
+            type="button"
+            onClick={onStartTour}
+            className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400 shadow-sm"
+          >
+            Mulai Tur Panduan (Otomatis)
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2 rounded-2xl bg-sky-50 hover:bg-sky-100 text-[#0369A1] font-semibold text-[11px] transition"
+          >
+            Lewati, Langsung Mencatat
+          </button>
+        </div>
       </div>
     </div>
   );

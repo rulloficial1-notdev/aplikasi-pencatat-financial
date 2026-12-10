@@ -39,3 +39,12 @@
     transform: translateX(0) scale(1);
   }
 }
+
+@keyframes tourPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.58), 0 0 0 4px rgba(244, 114, 182, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.58), 0 0 0 9px rgba(125, 211, 252, 0.9);
+  }
+}

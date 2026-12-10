@@ -53,6 +53,8 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
           'catatku_profile',
           JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), email })
         );
+        localStorage.setItem('catatku_fresh_register_uid', cred.user.uid);
+        localStorage.removeItem(`catatku_tutorial_done_${cred.user.uid}`);
       }
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : '';
