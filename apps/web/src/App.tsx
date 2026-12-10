@@ -66,6 +66,7 @@ import { WelcomeUserModal } from './components/WelcomeUserModal';
 import { UpdateCheckerModal } from './components/UpdateCheckerModal';
 import { AdminPortal } from './components/AdminPortal';
 import { DownloadPage } from './components/DownloadPage';
+import { WalletSelect } from './components/WalletSelect';
 import {
   formatHariTanggal,
   formatNominalInput,
@@ -2025,18 +2026,13 @@ export function App() {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">Dompet</label>
-                <select
+                <WalletSelect
+                  wallets={wallets}
                   value={debtWalletId}
-                  onChange={(e) => setDebtWalletId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E3A5F]"
-                >
-                  <option value="">Tanpa Dompet</option>
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setDebtWalletId}
+                  allowEmpty
+                  emptyLabel="Tanpa Dompet"
+                />
               </div>
             </div>
 
@@ -2984,17 +2980,11 @@ export function App() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">Dompet / Metode</label>
-                  <select
+                  <WalletSelect
+                    wallets={wallets}
                     value={txWalletId}
-                    onChange={(e) => setTxWalletId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E3A5F]"
-                  >
-                    {wallets.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTxWalletId}
+                  />
                 </div>
               </div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-semibold text-[#1E3A5F]">
@@ -3005,17 +2995,12 @@ export function App() {
             {txType === 'transfer' && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">Tujuan Transfer</label>
-                <select
+                <WalletSelect
+                  wallets={wallets}
                   value={txToWalletId}
-                  onChange={(e) => setTxToWalletId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E3A5F]"
-                >
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      Ke: {w.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTxToWalletId}
+                  prefixLabel="Ke: "
+                />
               </div>
             )}
 
