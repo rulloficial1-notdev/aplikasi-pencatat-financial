@@ -16,8 +16,8 @@ const SCOPED_STORAGE_PREFIX = 'catatku_finance_state_v4_';
 const PENDING_SYNC_STORAGE_PREFIX = 'catatku_pending_sync_v1_';
 const LAST_HYDRATED_PREFIX = 'catatku_last_hydrated_v1_';
 const REMOTE_SYNC_TIMEOUT_MS = 5000;
-const REMOTE_WRITE_DEBOUNCE_MS = 2500;
-const HYDRATE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 menit
+const REMOTE_WRITE_DEBOUNCE_MS = 5000; // Gabung perubahan cepat dalam 5 detik jadi 1x write
+const HYDRATE_CACHE_TTL_MS = 60 * 60 * 1000; // 60 menit — 1 user cukup 1x read per jam!
 
 interface QueuedRemoteWrite {
   userId: string;
@@ -354,8 +354,8 @@ export async function hydrateFinanceSnapshot(
   const pendingSync = hasPendingFinanceSync(userId);
   const localHasRealData = hasMeaningfulFinanceData(localSnap);
 
-  // Hemat kuota baca: jika baru saja sinkron < 5 menit lalu & tidak ada pending sync, pakai cache lokal
-  if (!pendingSync && localHasRealData && wasHydratedRecently(userId)) {
+  // Hemat kuota baca ekstrem (1 user = 1 request/jam): pakai cache lokal jika baru sinkron < 60 menit lalu
+  if (!pendingSync && wasHydratedRecently(userId)) {
     return { snapshot: localSnap };
   }
 

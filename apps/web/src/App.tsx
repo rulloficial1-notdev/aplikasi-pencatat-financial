@@ -144,7 +144,11 @@ export function App() {
         blocked?: boolean;
         checkedAt?: number;
       } | null;
-      if (cached && typeof cached.checkedAt === 'number' && Date.now() - cached.checkedAt < 30 * 60 * 1000) {
+      if (
+        cached &&
+        typeof cached.checkedAt === 'number' &&
+        Date.now() - cached.checkedAt < 6 * 60 * 60 * 1000
+      ) {
         setAccountBlocked(Boolean(cached.blocked));
         return;
       }

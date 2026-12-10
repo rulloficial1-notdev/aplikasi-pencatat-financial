@@ -23,7 +23,7 @@ export interface SystemControlConfig {
 
 export const SYSTEM_CONTROL_STORAGE_KEY = 'catatku_system_control_v1';
 const SYSTEM_CONTROL_FETCHED_AT_KEY = 'catatku_system_control_fetched_at_v1';
-const SYSTEM_CONTROL_CACHE_TTL_MS = 3 * 60 * 1000; // 3 menit — responsif tapi tetap hemat kuota read Firestore
+const SYSTEM_CONTROL_CACHE_TTL_MS = 30 * 60 * 1000; // 30 menit — ultra hemat kuota read Firestore (sinkron instan antar tab tetap aktif)
 
 const ENV_TURNSTILE_SITE_KEY =
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
