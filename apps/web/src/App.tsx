@@ -941,6 +941,7 @@ export function App() {
                     </p>
                     <button
                       type="button"
+                      data-tour="initial-balance-btn"
                       onClick={openInitialBalanceModal}
                       className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/25 text-[11px] font-bold transition active:scale-95"
                     >
@@ -2448,11 +2449,11 @@ export function App() {
         </div>
       )}
 
-      {/* Isi Saldo Awal Dompet Modal (agar tidak mulai dari Rp 0) */}
+      {/* Isi Saldo Awal Dompet Modal (compact & tidak menutupi header maupun navbar bawah) */}
       {initialBalanceOpen && !confirmAction && !errorNotif && (
         <div
           onClick={() => setInitialBalanceOpen(false)}
-          className="fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-x-0 md:left-60 top-16 bottom-[84px] md:bottom-0 z-40 bg-slate-900/35 flex items-center justify-center p-3 sm:p-4"
         >
           <form
             onClick={(e) => e.stopPropagation()}
@@ -2482,41 +2483,41 @@ export function App() {
                 );
               }
             }}
-            className="bg-white w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-5 sm:p-6 border-2 border-[#1E3A5F] shadow-2xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
+            className="bg-white w-full max-w-sm max-h-full overflow-y-auto rounded-3xl p-4 sm:p-5 border-2 border-[#1E3A5F] shadow-2xl space-y-3 animate-[fadeInUp_0.25s_ease-out]"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-sky-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 overflow-hidden shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 overflow-hidden shrink-0">
                   <CatAvatarSvg mood="happy" />
                 </div>
                 <div>
-                  <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">
+                  <h4 className="font-extrabold text-[#1E3A5F] text-sm sm:text-base leading-tight">
                     Isi Saldo Awal Kamu
                   </h4>
-                  <p className="text-[11px] text-slate-400">Biar tidak mulai dari Rp 0</p>
+                  <p className="text-[10.5px] text-slate-400">Biar tidak mulai dari Rp 0</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setInitialBalanceOpen(false)}
                 aria-label="Tutup modal saldo awal"
-                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500"
+                className="w-7 h-7 rounded-full bg-[#F4FAFF] hover:bg-sky-100 border border-[#B8E0F6] text-[#1E3A5F] flex items-center justify-center shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Masukkan uang yang sedang kamu pegang sekarang (misal Tunai <span className="font-bold text-[#1E3A5F]">Rp 100.000</span>). Nanti setiap pengeluaran atau pemasukan otomatis mengurangi &amp; menambah dari saldo awal ini!
+            <p className="text-[11.5px] text-slate-600 leading-relaxed">
+              Isi uang yang sedang kamu pegang sekarang (misal Tunai <span className="font-bold text-[#1E3A5F]">Rp 100.000</span>) agar pengeluaran &amp; pemasukan langsung terhitung akurat dari saldo awalmu.
             </p>
 
-            <div className="space-y-3">
+            <div className="space-y-2">
               {wallets.map((w) => {
                 const isTunai = w.name.toLowerCase().includes('tunai') || w.id === 'w-tunai';
                 return (
                   <div
                     key={w.id}
-                    className={`p-3 rounded-2xl border space-y-2 ${
+                    className={`p-2.5 rounded-2xl border space-y-1.5 ${
                       w.accent === 'sky'
                         ? 'bg-[#EBF5FF]/70 border-[#B8E0F6]'
                         : w.accent === 'pink'
@@ -2524,29 +2525,31 @@ export function App() {
                         : 'bg-[#FFF9E6]/80 border-amber-200'
                     }`}
                   >
-                    <label className="block text-xs font-extrabold text-[#1E3A5F]">
-                      {w.name}
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">
-                        Rp
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="0"
-                        value={initialBalanceDraft[w.id] ?? ''}
-                        onChange={(e) =>
-                          setInitialBalanceDraft((prev) => ({
-                            ...prev,
-                            [w.id]: formatNominalInput(e.target.value),
-                          }))
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-[#1E3A5F] focus:outline-none focus:border-pink-300"
-                      />
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-extrabold text-[#1E3A5F] w-16 shrink-0 truncate">
+                        {w.name}
+                      </label>
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">
+                          Rp
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="0"
+                          value={initialBalanceDraft[w.id] ?? ''}
+                          onChange={(e) =>
+                            setInitialBalanceDraft((prev) => ({
+                              ...prev,
+                              [w.id]: formatNominalInput(e.target.value),
+                            }))
+                          }
+                          className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-bold text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+                        />
+                      </div>
                     </div>
                     {isTunai && (
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-4 gap-1.5 pt-0.5">
                         {[50000, 100000, 200000, 500000].map((preset) => (
                           <button
                             key={preset}
@@ -2569,7 +2572,7 @@ export function App() {
               })}
             </div>
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6]">
+            <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6]">
               <span className="text-xs font-bold text-[#0369A1]">Total Saldo Awal</span>
               <span className="text-sm font-extrabold text-[#1E3A5F] tabular-nums">
                 {formatRupiah(
@@ -2578,19 +2581,19 @@ export function App() {
               </span>
             </div>
 
-            <div className="space-y-2 pt-1">
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
-              >
-                Simpan Saldo Awal &amp; Mulai Catat
-              </button>
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={() => setInitialBalanceOpen(false)}
-                className="w-full py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-xs transition"
+                className="py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition"
               >
-                Mulai dari Rp 0 Dulu
+                Nanti Dulu
+              </button>
+              <button
+                type="submit"
+                className="py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+              >
+                Simpan Saldo
               </button>
             </div>
           </form>

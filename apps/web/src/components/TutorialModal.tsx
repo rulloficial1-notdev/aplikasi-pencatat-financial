@@ -35,6 +35,7 @@ interface TutorialModalProps {
 
 interface TourStep {
   id:
+    | 'initial-balance'
     | 'balance'
     | 'wallets'
     | 'quick-add'
@@ -51,6 +52,13 @@ interface TourStep {
 }
 
 const TOUR_STEPS: TourStep[] = [
+  {
+    id: 'initial-balance',
+    tab: 'home',
+    selector: '[data-tour="initial-balance-btn"]',
+    title: 'Langkah Awal: Isi Saldo Awal Kamu',
+    desc: 'Punya uang Rp 100rb di dompet sekarang? Klik tombol ini dulu untuk mengisi saldo awal (BCA, GoPay, atau Tunai) agar Total Saldo tidak mulai dari Rp 0 dan tiap jajan terhitung akurat!',
+  },
   {
     id: 'balance',
     tab: 'home',
@@ -165,6 +173,24 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
           <span className="w-1.5 h-1.5 rounded-full bg-sky-300" />
         </span>
       </div>
+
+      {stepId === 'initial-balance' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[9px] px-2 py-1 rounded-lg bg-[#FFF9E6] border border-amber-200">
+            <span className="font-extrabold text-[#1E3A5F]">Tunai</span>
+            <span className="font-extrabold text-[#1E3A5F] tabular-nums">Rp 100.000</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[9px] px-2 py-1 rounded-lg bg-[#EBF5FF] border border-[#B8E0F6]">
+            <span className="font-bold text-[#0369A1]">Total Saldo Awal</span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-[#1E3A5F] tabular-nums">Rp 100.000</span>
+              <span className="px-2 py-0.5 rounded-md bg-pink-300 text-white font-bold text-[8px]">
+                Simpan Saldo
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {stepId === 'balance' && (
         <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 flex items-center justify-between gap-2">
