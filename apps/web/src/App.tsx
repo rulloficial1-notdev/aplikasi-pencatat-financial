@@ -65,6 +65,7 @@ import {
   fetchSystemControl,
   loadSystemControlLocal,
   submitUserFeedback,
+  SYSTEM_CONTROL_STORAGE_KEY,
   type SystemControlConfig,
 } from './lib/systemControl';
 import { AuthScreen } from './components/AuthScreen';
@@ -122,6 +123,14 @@ export function App() {
     fetchSystemControl()
       .then((cfg) => setSystemControl(cfg))
       .catch(() => {});
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SYSTEM_CONTROL_STORAGE_KEY) {
+        setSystemControl(loadSystemControlLocal());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   useEffect(() => {
@@ -1513,6 +1522,35 @@ export function App() {
                   )}
                 </div>
               </section>
+
+              {systemControl.donationEnabled && systemControl.donationQrisImage && (
+                <section className="rounded-3xl bg-[#FFF0F6] p-4 sm:p-5 border-2 border-[#FFB7D5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-white border-2 border-[#1E3A5F] flex items-center justify-center shrink-0">
+                      <Coffee className="w-5 h-5 text-[#DB2777]" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-[#1E3A5F] leading-snug">
+                        {systemControl.donationTitle || 'Traktir Es Matcha Developer'}
+                      </p>
+                      <p className="text-[11.5px] text-slate-600 leading-relaxed mt-0.5 line-clamp-2">
+                        {systemControl.donationMessage}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDonationMilestoneMode(false);
+                      setDonationModalOpen(true);
+                    }}
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.98] text-white font-extrabold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition whitespace-nowrap"
+                  >
+                    <Coffee className="w-3.5 h-3.5" />
+                    Lihat QRIS
+                  </button>
+                </section>
+              )}
             </>
           )}
 
