@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Download, Smartphone } from 'lucide-react';
+import { doc, increment, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { CatatankuAppIcon } from './CatatankuAppIcon';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { SuccessPopup } from './KawaiiPopups';
@@ -132,6 +134,18 @@ export function DownloadPage() {
             </button>
             <a
               href="/"
+              onClick={() => {
+                const todayIso = new Date().toISOString().slice(0, 10);
+                setDoc(
+                  doc(db, 'system_stats', 'downloads'),
+                  {
+                    webClicks: increment(1),
+                    [`dailyWeb.${todayIso}`]: increment(1),
+                    lastWebClickAt: Date.now(),
+                  },
+                  { merge: true },
+                ).catch(() => {});
+              }}
               className="w-full py-3.5 px-4 rounded-2xl bg-[#EBF5FF] hover:bg-sky-200 text-[#1E3A5F] font-bold text-xs sm:text-sm transition border-2 border-[#B8E0F6] inline-flex items-center justify-center gap-2"
             >
               <Smartphone className="w-4 h-4" />
@@ -165,6 +179,20 @@ export function DownloadPage() {
           confirmLabel="Setujui"
           onConfirm={() => {
             setConfirmOpen(false);
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const verKey = latestInfo.version.replace(/\./g, '_');
+            setDoc(
+              doc(db, 'system_stats', 'downloads'),
+              {
+                totalClicks: increment(1),
+                [`byVersion.${verKey}`]: increment(1),
+                [`daily.${todayIso}`]: increment(1),
+                lastVersion: latestInfo.version,
+                lastFileName: latestInfo.fileName,
+                lastDownloadAt: Date.now(),
+              },
+              { merge: true },
+            ).catch(() => {});
             const a = document.createElement('a');
             a.href = latestInfo.downloadUrl;
             a.download = latestInfo.fileName;

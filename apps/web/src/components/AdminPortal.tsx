@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { collection, getDocs, addDoc, query, orderBy, limit } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
+import { collection, doc, getDoc, getDocs, addDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Database,
+  Download,
   Eye,
   EyeOff,
   Lock,
@@ -20,6 +21,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Smartphone,
   Users,
   X,
 } from 'lucide-react';
@@ -169,6 +171,96 @@ export function AdminPortal() {
   // Settings & System Health
   const [systemBannerActive, setSystemBannerActive] = useState(true);
   const [lastChecked, setLastChecked] = useState(() => new Date().toLocaleTimeString('id-ID'));
+  const [downloadStats, setDownloadStats] = useState<{
+    totalClicks: number;
+    todayClicks: number;
+    webClicks: number;
+    lastVersion: string;
+    lastDownloadAt: number | null;
+    githubTotalApkDownloads: number;
+    githubByTag: Array<{ tag: string; count: number }>;
+    loading: boolean;
+  }>({
+    totalClicks: 0,
+    todayClicks: 0,
+    webClicks: 0,
+    lastVersion: '-',
+    lastDownloadAt: null,
+    githubTotalApkDownloads: 0,
+    githubByTag: [],
+    loading: false,
+  });
+
+  const refreshDownloadStats = useCallback(async () => {
+    setDownloadStats((prev) => ({ ...prev, loading: true }));
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let totalClicks = 0;
+    let todayClicks = 0;
+    let webClicks = 0;
+    let lastVersion = '-';
+    let lastDownloadAt: number | null = null;
+
+    try {
+      const snap = await getDoc(doc(db, 'system_stats', 'downloads'));
+      if (snap.exists()) {
+        const data = snap.data() as Record<string, unknown>;
+        totalClicks = Number(data.totalClicks ?? 0) || 0;
+        webClicks = Number(data.webClicks ?? 0) || 0;
+        const daily = (data.daily as Record<string, unknown> | undefined) || {};
+        todayClicks = Number(daily[todayIso] ?? 0) || 0;
+        lastVersion = typeof data.lastVersion === 'string' ? data.lastVersion : '-';
+        lastDownloadAt = typeof data.lastDownloadAt === 'number' ? data.lastDownloadAt : null;
+      }
+    } catch {
+      // Tetap lanjut ambil data GitHub Releases jika Firestore rules belum mengizinkan
+    }
+
+    let githubTotalApkDownloads = 0;
+    const githubByTag: Array<{ tag: string; count: number }> = [];
+    try {
+      const res = await fetch(
+        'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10',
+        { headers: { Accept: 'application/vnd.github+json' } },
+      );
+      if (res.ok) {
+        const list = (await res.json()) as Array<{
+          tag_name?: string;
+          assets?: Array<{ name?: string; download_count?: number }>;
+        }>;
+        if (Array.isArray(list)) {
+          for (const rel of list) {
+            const assets = Array.isArray(rel.assets) ? rel.assets : [];
+            const apkCount = assets
+              .filter((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk'))
+              .reduce((sum, a) => sum + (Number(a.download_count ?? 0) || 0), 0);
+            githubTotalApkDownloads += apkCount;
+            if (rel.tag_name) {
+              githubByTag.push({ tag: rel.tag_name, count: apkCount });
+            }
+          }
+        }
+      }
+    } catch {
+      // Safe offline fallback
+    }
+
+    setDownloadStats({
+      totalClicks,
+      todayClicks,
+      webClicks,
+      lastVersion,
+      lastDownloadAt,
+      githubTotalApkDownloads,
+      githubByTag: githubByTag.slice(0, 5),
+      loading: false,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!adminAuthed) return;
+    void refreshDownloadStats();
+  }, [adminAuthed, refreshDownloadStats]);
+
   const [activityLogs, setActivityLogs] = useState<string[]>([
     'Sistem siap & terhubung ke Firebase FCM',
     'Sinkronisasi data dompet & transaksi aktif',
@@ -440,9 +532,95 @@ export function AdminPortal() {
                   </p>
                 </div>
                 <div className="p-4 rounded-3xl bg-[#EBF5FF] border-2 border-[#B8E0F6]">
-                  <p className="text-[11px] font-semibold text-slate-500">Total Transaksi</p>
-                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap">{SAMPLE_ALL_TX.length}</p>
+                  <p className="text-[11px] font-semibold text-slate-500">Klik Download APK</p>
+                  <p className="text-2xl font-extrabold mt-1 tabular-nums whitespace-nowrap text-[#0369A1]">
+                    {downloadStats.totalClicks.toLocaleString('id-ID')}
+                  </p>
+                  <p className="text-[10px] font-bold text-pink-600 mt-0.5">
+                    +{downloadStats.todayClicks} hari ini
+                  </p>
                 </div>
+              </div>
+
+              {/* Statistik Klik Download (/download & GitHub Releases) */}
+              <div className="bg-white rounded-3xl p-5 border-2 border-[#FFB7D5] shadow-sm space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="font-extrabold text-base flex items-center gap-2 text-[#1E3A5F]">
+                      <Download className="w-5 h-5 text-pink-500" />
+                      Statistik Download APK (/download)
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Terhubung otomatis ke tombol Unduh APK &amp; GitHub Releases
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshDownloadStats()}
+                    disabled={downloadStats.loading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border border-[#FFB7D5] text-xs font-bold transition disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${downloadStats.loading ? 'animate-spin' : ''}`} />
+                    {downloadStats.loading ? 'Memuat...' : 'Segarkan'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5]">
+                    <p className="text-[11px] font-bold text-[#9D174D]">Klik Unduh di /download</p>
+                    <p className="text-2xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+                      {downloadStats.totalClicks.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 mt-0.5">
+                      Hari ini: <span className="font-bold text-[#1E3A5F]">{downloadStats.todayClicks}</span> • Terakhir: v{downloadStats.lastVersion}
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6]">
+                    <p className="text-[11px] font-bold text-[#0369A1]">Total Unduhan File GitHub</p>
+                    <p className="text-2xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+                      {downloadStats.githubTotalApkDownloads.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 mt-0.5">
+                      Total seluruh file .apk terunduh
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border border-amber-200">
+                    <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      Klik Buka Versi Web
+                    </p>
+                    <p className="text-2xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+                      {downloadStats.webClicks.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 mt-0.5">
+                      {downloadStats.lastDownloadAt
+                        ? `Update: ${new Date(downloadStats.lastDownloadAt).toLocaleTimeString('id-ID')}`
+                        : 'Belum ada klik baru'}
+                    </p>
+                  </div>
+                </div>
+
+                {downloadStats.githubByTag.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <p className="text-[11px] font-bold text-slate-500 mb-2">
+                      Rincian Unduhan APK per Versi (GitHub Release)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {downloadStats.githubByTag.map((item) => (
+                        <span
+                          key={item.tag}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-sky-100 text-xs font-bold text-[#1E3A5F]"
+                        >
+                          <span className="text-[#0369A1]">{item.tag}</span>
+                          <span className="text-slate-300">•</span>
+                          <span className="tabular-nums">{item.count.toLocaleString('id-ID')} unduhan</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="relative bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4 overflow-hidden">
