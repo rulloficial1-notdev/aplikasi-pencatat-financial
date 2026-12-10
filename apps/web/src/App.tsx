@@ -1157,9 +1157,9 @@ export function App() {
 
           {tab === 'reports' && (
             <section
-              data-tour="reports-section"
               className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5"
             >
+              <div data-tour="reports-section" className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-extrabold text-[#1E3A5F] text-lg">Laporan Keuangan</h3>
@@ -1234,6 +1234,7 @@ export function App() {
                     <path d="M12 20.5s-7-4.5-9-8.7C1.4 8.5 3.6 5 7 5c2 0 3.6 1 5 2.7C13.4 6 15 5 17 5c3.4 0 5.6 3.5 4 6.8-2 4.2-9 8.7-9 8.7z" fill="#FFB7D5" stroke="#1E3A5F" strokeWidth="1.8" />
                   </svg>
                 </div>
+              </div>
               </div>
 
               <div className="flex items-center justify-between p-4 rounded-2xl bg-[#FFF9E6] border border-amber-200/80">
@@ -1318,7 +1319,6 @@ export function App() {
 
           {tab === 'wallets' && (
             <section
-              data-tour="wallets-section"
               className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5 overflow-hidden"
             >
               <svg className="absolute bottom-2 right-3 w-14 opacity-45 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
@@ -1343,11 +1343,12 @@ export function App() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 relative z-10">
-                {wallets.map((w) => {
+                {wallets.map((w, idx) => {
                   const Icon = w.accent === 'sky' ? CreditCard : w.accent === 'pink' ? Smartphone : Banknote;
                   return (
                     <div
                       key={w.id}
+                      data-tour={idx === 0 ? 'wallets-section' : undefined}
                       className={`relative p-4 rounded-2xl border-2 transition ${
                         w.accent === 'sky'
                           ? 'bg-[#EBF5FF] border-[#B8E0F6]'
@@ -1398,8 +1399,11 @@ export function App() {
           )}
 
           {tab === 'goals' && (
-            <section data-tour="goals-section" className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-4 overflow-hidden">
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div
+                data-tour="goals-section"
+                className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-4 overflow-hidden"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-extrabold text-[#1E3A5F] text-lg">Target Tabungan</h3>
                   <button
