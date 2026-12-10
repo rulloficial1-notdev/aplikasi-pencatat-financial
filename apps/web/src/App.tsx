@@ -1065,9 +1065,9 @@ export function App() {
                           >
                             {renderCategoryIcon(tx.category, tx.type)}
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className="font-semibold text-[#1E3A5F] text-sm truncate">{tx.title}</p>
-                            <p className="text-xs text-slate-400 whitespace-nowrap">
+                            <p className="text-xs text-slate-400 truncate">
                               {tx.category} • {formatHariTanggal(tx.date, true)}
                             </p>
                           </div>

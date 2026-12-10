@@ -37,6 +37,7 @@ interface TourStep {
     | 'balance'
     | 'wallets'
     | 'quick-add'
+    | 'how-to-record'
     | 'transactions'
     | 'budget'
     | 'reports'
@@ -67,43 +68,50 @@ const TOUR_STEPS: TourStep[] = [
     id: 'quick-add',
     tab: 'home',
     selector: '[data-tour="add-tx-btn"]',
-    title: 'Catat Cepat (+) & Pintasan 1x Tap',
-    desc: 'Habis makan, beli kopi, belanja, atau dapat transferan? Tekan tombol + ini untuk mencatat Pengeluaran, Pemasukan, atau Transfer dalam hitungan detik, atau pakai tombol Catat Cepat 1x Tap di Beranda.',
+    title: 'Tekan Tombol + Untuk Mencatat',
+    desc: 'Habis makan, beli kopi, belanja, atau dapat transferan? Tekan tombol + ini kapan saja untuk membuka formulir pencatatan, atau pakai pintasan Catat Cepat (1x Tap) di Beranda.',
+  },
+  {
+    id: 'how-to-record',
+    tab: 'home',
+    selector: '[data-tour="add-tx-btn"]',
+    title: 'Cara Mengisi Catatan Transaksi',
+    desc: 'Ikuti 4 langkah mudah setelah menekan tombol +: pilih jenis transaksi, pilih kategori & ketik nominal, pilih dompet serta tanggal, lalu klik Simpan Transaksi. Saldo langsung ter-update!',
   },
   {
     id: 'transactions',
     tab: 'home',
     selector: '[data-tour="transactions-card"]',
     title: 'Riwayat Transaksi (Ubah & Hapus)',
-    desc: 'Semua catatan muncul di daftar Transaksi Terbaru. Salah ketik nominal? Klik ikon pensil untuk mengubah, atau ikon tempat sampah untuk menghapus (tersedia tombol Urungkan jika tidak sengaja terhapus).',
+    desc: 'Semua catatan muncul di Transaksi Terbaru. Salah ketik? Klik ikon pensil untuk ubah, atau ikon sampah untuk hapus (ada tombol Urungkan jika kepencet).',
   },
   {
     id: 'budget',
     tab: 'home',
     selector: '[data-tour="budget-card"]',
     title: 'Anggaran Bulan Ini (Batas Belanja)',
-    desc: 'Klik "+ Tambah" untuk memasang batas belanja bulanan per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres otomatis terisi setiap kamu mencatat pengeluaran di kategori itu.',
+    desc: 'Klik "+ Tambah" untuk pasang batas belanja per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres otomatis naik saat kamu mencatat pengeluaran.',
   },
   {
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
     title: 'Laporan Keuangan, Grafik & Ekspor',
-    desc: 'Pantau total uang masuk, keluar, dan selisih bersih di tab Laporan. Lihat grafik donat pengeluaran terbesar per kategori, lalu unduh rekap lengkap ke format CSV atau Excel (.xlsx).',
+    desc: 'Pantau total uang masuk, keluar, dan selisih bersih di tab Laporan. Lihat grafik donat pengeluaran terbesar per kategori, lalu unduh rekap ke CSV atau Excel (.xlsx).',
   },
   {
     id: 'goals',
     tab: 'goals',
     selector: '[data-tour="goals-section"]',
     title: 'Target Tabungan & Utang/Piutang',
-    desc: 'Buat target nabung (liburan, wishlist, belanja impian) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan tanggal jatuh tempo dan tombol tanda Lunas.',
+    desc: 'Buat target nabung (liburan, wishlist, skincare) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan jatuh tempo dan tombol tanda Lunas.',
   },
   {
     id: 'header-menu',
     tab: 'home',
     selector: '[data-tour="header-actions"]',
-    title: 'Pengingat Harian, Akun & Keluar',
-    desc: 'Gunakan 3 tombol kanan atas: ikon "?" untuk putar ulang panduan, Lonceng untuk aktifkan pengingat harian (suara/TTS), dan Profil untuk ubah data, custom nama dompet, serta tombol Keluar Akun.',
+    title: 'Pengingat, Akun & Selesai Panduan',
+    desc: 'Ikon "?" untuk putar ulang panduan, Lonceng untuk pengingat harian (suara/TTS), dan Profil untuk ubah nama, dompet, serta Keluar Akun. Sudah paham? Centang kotak di bawah ya!',
   },
 ];
 
@@ -196,38 +204,54 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
       )}
 
       {stepId === 'quick-add' && (
-        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
-          <div className="grid grid-cols-3 gap-1 text-[8.5px] font-bold text-center">
-            <span className="py-0.5 rounded-md bg-[#FFF0F6] border border-[#FFB7D5] text-[#9D174D]">
-              Pengeluaran
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-[#93D5FA] border-2 border-[#1E3A5F] flex items-center justify-center shrink-0">
+              <Plus className="w-4 h-4 text-[#1E3A5F]" strokeWidth={2.75} />
             </span>
-            <span className="py-0.5 rounded-md bg-slate-50 text-slate-400">Pemasukan</span>
-            <span className="py-0.5 rounded-md bg-slate-50 text-slate-400">Transfer</span>
-          </div>
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200 px-2 py-1">
             <div className="min-w-0">
-              <p className="text-[8.5px] text-slate-400 font-semibold">Jajan • GoPay</p>
-              <p className="text-[10.5px] font-bold text-[#1E3A5F] truncate">Es Matcha Latte</p>
+              <p className="text-[10px] font-extrabold text-[#1E3A5F] truncate">Tombol Catat Cepat (+)</p>
+              <p className="text-[8.5px] text-slate-500 truncate">Buka form catat atau pakai 1x Tap</p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[11px] font-extrabold text-rose-600 tabular-nums">Rp 25.000</span>
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-pink-300 text-white text-[9px] font-bold">
-                <Plus className="w-2.5 h-2.5" /> Simpan
-              </span>
+          </div>
+          <span className="px-2 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[#9D174D] text-[8.5px] font-bold shrink-0">
+            &lt; 10 Detik
+          </span>
+        </div>
+      )}
+
+      {stepId === 'how-to-record' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5 text-[9px]">
+            <div className="rounded-lg bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-1">
+              <span className="font-extrabold text-[#9D174D]">1. Pilih Jenis</span>
+              <p className="text-[8px] text-slate-600">Keluar / Masuk / Transfer</p>
+            </div>
+            <div className="rounded-lg bg-[#EBF5FF] border border-[#B8E0F6] px-2 py-1">
+              <span className="font-extrabold text-[#0369A1]">2. Kategori &amp; Nominal</span>
+              <p className="text-[8px] text-slate-600">Misal: Jajan • Rp 25.000</p>
+            </div>
+            <div className="rounded-lg bg-[#FFF9E6] border border-amber-200 px-2 py-1">
+              <span className="font-extrabold text-amber-900">3. Dompet &amp; Tanggal</span>
+              <p className="text-[8px] text-slate-600">Misal: GoPay • Hari ini</p>
+            </div>
+            <div className="rounded-lg bg-pink-300 border border-pink-400 px-2 py-1 text-white">
+              <span className="font-extrabold">4. Klik Simpan</span>
+              <p className="text-[8px] text-white/95">Saldo langsung terhitung!</p>
             </div>
           </div>
         </div>
       )}
 
       {stepId === 'transactions' && (
-        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1">
           <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-sky-100 px-2 py-1">
             <div className="min-w-0">
               <p className="text-[10px] font-bold text-[#1E3A5F] truncate">Makan Siang</p>
-              <p className="text-[8.5px] text-slate-400">Makan • Hari ini</p>
+              <p className="text-[8.5px] text-slate-400 truncate">Makan • Hari ini</p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[10.5px] font-extrabold text-rose-600 tabular-nums">-Rp 25rb</span>
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-extrabold text-rose-600 tabular-nums">-Rp 25rb</span>
               <span className="p-1 rounded-md bg-[#EBF5FF] text-[#0369A1]">
                 <Pencil className="w-2.5 h-2.5" />
               </span>
@@ -237,7 +261,7 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
             </div>
           </div>
           <p className="text-[8.5px] font-semibold text-slate-500 text-center">
-            Salah hapus? Tenang, muncul tombol Urungkan otomatis.
+            Salah hapus? Muncul tombol Urungkan otomatis.
           </p>
         </div>
       )}
@@ -319,7 +343,7 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
               <UserIcon className="w-3.5 h-3.5 text-[#1E3A5F]" />
               <LogOut className="w-3 h-3 text-[#DB2777]" />
             </div>
-            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Akun & Keluar</p>
+            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Akun &amp; Keluar</p>
           </div>
         </div>
       )}
@@ -360,7 +384,6 @@ export function TutorialModal({
   useEffect(() => {
     if (!autoPlay) return;
     if (isLast) {
-      // Berhenti lembut di langkah terakhir supaya user sempat centang "Sudah mengerti"
       const endTimer = window.setTimeout(() => {
         setAutoPlay(false);
       }, AUTO_READ_SECONDS * 1000);
@@ -412,7 +435,7 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const clampedHeight = Math.min(rect.height, window.innerHeight * 0.42);
+        const clampedHeight = Math.min(rect.height, window.innerHeight * 0.38);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
           left: Math.max(6, rect.left - pad),
@@ -471,9 +494,9 @@ export function TutorialModal({
 
   const availableHeight = spotlight
     ? placeCardAtTop
-      ? Math.max(220, spotlight.top - 90)
-      : Math.max(220, viewportHeight - (spotlight.top + spotlight.height) - 24)
-    : Math.round(viewportHeight * 0.72);
+      ? Math.max(270, spotlight.top - 86)
+      : Math.max(270, viewportHeight - (spotlight.top + spotlight.height) - 20)
+    : Math.round(viewportHeight * 0.76);
 
   const autoProgressPct = Math.round(
     ((AUTO_READ_SECONDS - secondsLeft + 1) / AUTO_READ_SECONDS) * 100,
@@ -507,7 +530,7 @@ export function TutorialModal({
         </div>
       )}
 
-      {/* Compact Guided Tour Popup Card (never overlaps spotlight) */}
+      {/* Guided Tour Popup Card: sticky header & sticky footer so buttons are ALWAYS visible */}
       <div
         className={`fixed inset-x-0 z-[60] flex justify-center px-3 sm:px-4 pointer-events-none transition-all duration-300 ${
           placeCardAtTop ? 'top-[72px] sm:top-6' : 'bottom-3 sm:bottom-5'
@@ -523,58 +546,62 @@ export function TutorialModal({
             if (diff < -36 && !isFirst) setStepIndex((s) => s - 1);
             setTouchStartX(null);
           }}
-          className="pointer-events-auto relative bg-white w-full max-w-md overflow-y-auto rounded-3xl p-3.5 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none space-y-2.5"
+          className="pointer-events-auto relative bg-white w-full max-w-md flex flex-col overflow-hidden rounded-3xl p-3.5 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
         >
-          {/* Smooth Reading-Pause Progress Bar when Auto-Play is running */}
-          {autoPlay && (
-            <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
-              <div
-                className="h-full bg-pink-400 rounded-full transition-all duration-700 ease-linear"
-                style={{ width: `${Math.min(100, autoProgressPct)}%` }}
-              />
-            </div>
-          )}
+          {/* Sticky Top Bar */}
+          <div className="shrink-0 space-y-2 pb-2">
+            {autoPlay && (
+              <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
+                <div
+                  className="h-full bg-pink-400 rounded-full transition-all duration-700 ease-linear"
+                  style={{ width: `${Math.min(100, autoProgressPct)}%` }}
+                />
+              </div>
+            )}
 
-          {/* Top Bar: Step Counter, Auto-Play with Reading Pause & Close */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] px-2.5 py-0.5 rounded-full shrink-0">
-                Panduan {stepIndex + 1}/{TOUR_STEPS.length}
-              </span>
-              {autoPlay && (
-                <span className="text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-0.5 rounded-full whitespace-nowrap">
-                  Jeda baca {secondsLeft}d
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] px-2.5 py-0.5 rounded-full shrink-0">
+                  Panduan {stepIndex + 1}/{TOUR_STEPS.length}
                 </span>
-              )}
-            </div>
+                {autoPlay && (
+                  <span className="text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-0.5 rounded-full whitespace-nowrap">
+                    Jeda baca {secondsLeft}d
+                  </span>
+                )}
+              </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setAutoPlay((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
-                  autoPlay
-                    ? 'bg-pink-400 text-white border-pink-400'
-                    : 'bg-slate-50 text-[#1E3A5F] border-slate-200 hover:bg-sky-50'
-                }`}
-                title="Putar panduan otomatis dengan jeda baca"
-              >
-                {autoPlay ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>{autoPlay ? 'Jeda' : 'Otomatis'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Tutup panduan"
-                className="p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAutoPlay((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                    autoPlay
+                      ? 'bg-pink-400 text-white border-pink-400'
+                      : 'bg-slate-50 text-[#1E3A5F] border-slate-200 hover:bg-sky-50'
+                  }`}
+                  title="Putar panduan otomatis dengan jeda baca"
+                >
+                  {autoPlay ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  <span>{autoPlay ? 'Jeda' : 'Otomatis'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label="Tutup panduan"
+                  className="p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Mascot + Title & Explanation */}
-          <div key={current.id} className="space-y-2 animate-[slideSwitch_0.25s_ease-out]">
+          {/* Scrollable Middle Body */}
+          <div
+            key={current.id}
+            className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 animate-[slideSwitch_0.25s_ease-out]"
+          >
             <div className="flex items-start gap-2.5">
               <div className="w-9 h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0 overflow-hidden mt-0.5">
                 <CatAvatarSvg mood="happy" />
@@ -591,34 +618,52 @@ export function TutorialModal({
 
             {/* Compact Interactive Mini-Screenshot Visual Preview */}
             <StepScreenshotPreview stepId={current.id} />
+
+            {/* Kawaii Pastel "Sudah Mengerti" Checkbox Card — ditampilkan di langkah terakhir */}
+            {isLast && (
+              <div className="pt-1 space-y-1.5">
+                <p className="text-[10.5px] font-bold text-[#0369A1] text-center">
+                  Sudah paham semua caranya? Centang di bawah sebelum selesai ya:
+                </p>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={understood}
+                  onClick={() => setUnderstood((prev) => !prev)}
+                  className={`w-full flex items-center gap-3 p-3 rounded-2xl border-2 text-left transition active:scale-[0.99] ${
+                    understood
+                      ? 'bg-[#EBF5FF] border-[#1E3A5F] shadow-[0_3px_0_#1E3A5F]'
+                      : 'bg-[#FFF9E6] border-[#1E3A5F]/40 hover:border-[#1E3A5F] hover:bg-[#FFF0F6]/60'
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                      understood
+                        ? 'bg-pink-400 border-[#1E3A5F] text-white shadow-[0_2px_0_#1E3A5F]'
+                        : 'bg-white border-[#1E3A5F]/50 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" strokeWidth={3} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-extrabold text-[#1E3A5F] leading-snug">
+                      {understood
+                        ? 'Sip! Saya sudah mengerti semuanya'
+                        : 'Centang di sini jika sudah mengerti'}
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                      {understood
+                        ? 'Panduan tidak muncul otomatis lagi (bisa dibuka lewat ikon ? di atas).'
+                        : 'Jika belum dicentang, panduan akan tetap muncul di awal saat buka aplikasi.'}
+                    </p>
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Checkbox "Saya sudah mengerti" + Dots + Navigation Buttons */}
-          <div className="space-y-2 pt-0.5">
-            <label
-              onClick={() => setUnderstood((prev) => !prev)}
-              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border cursor-pointer transition select-none ${
-                understood
-                  ? 'bg-[#EBF5FF] border-[#7DD3FC] text-[#1E3A5F]'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-sky-50/50'
-              }`}
-            >
-              <span
-                role="checkbox"
-                aria-checked={understood}
-                className={`w-4 h-4 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
-                  understood
-                    ? 'bg-pink-400 border-pink-400 text-white'
-                    : 'bg-white border-slate-300 text-transparent'
-                }`}
-              >
-                <Check className="w-3 h-3" strokeWidth={3} />
-              </span>
-              <span className="text-[11px] font-semibold leading-tight">
-                Saya sudah mengerti (jangan tampilkan otomatis lagi)
-              </span>
-            </label>
-
+          {/* Sticky Bottom Footer (Dots & Action Buttons — NEVER clipped) */}
+          <div className="shrink-0 space-y-2 pt-2.5 mt-2 border-t border-sky-100">
             <div className="flex items-center justify-center gap-1.5">
               {TOUR_STEPS.map((s, idx) => (
                 <button
@@ -661,7 +706,13 @@ export function TutorialModal({
                 onClick={handleNext}
                 className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400 shadow-sm"
               >
-                <span>{isLast ? 'Selesai & Mulai Catat!' : 'Lanjut'}</span>
+                <span>
+                  {isLast
+                    ? understood
+                      ? 'Selesai & Mulai Catat!'
+                      : 'Tutup (Ingatkan Lagi Nanti)'
+                    : 'Lanjut'}
+                </span>
                 {!isLast && <ChevronRight className="w-4 h-4" />}
               </button>
             </div>
