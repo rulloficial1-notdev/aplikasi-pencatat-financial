@@ -1282,8 +1282,8 @@ export function App() {
                         <p className="text-xs sm:text-sm font-extrabold text-[#1E3A5F] leading-tight truncate">
                           {systemControl.donationTitle || 'Traktir Es Matcha Developer'}
                         </p>
-                        <p className="text-[11px] text-slate-600 leading-snug mt-0.5 truncate">
-                          Gratis tanpa iklan • Dukung QRIS
+                        <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                          Dukung server tetap gratis
                         </p>
                       </div>
                     </div>
