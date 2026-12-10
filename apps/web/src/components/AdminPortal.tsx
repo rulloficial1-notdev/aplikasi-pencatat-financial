@@ -718,6 +718,12 @@ export function AdminPortal() {
       .catch(() => {});
   }, [adminAuthed, syncAdminSnapshot]);
 
+  // Saat Admin membuka menu Saran, Bug & Dukungan, langsung tarik pesan terbaru otomatis
+  useEffect(() => {
+    if (!adminAuthed || menu !== 'feedback') return;
+    void syncAdminSnapshot(true);
+  }, [adminAuthed, menu, syncAdminSnapshot]);
+
   useEffect(() => {
     if (!adminAuthChecked) return;
     const targetPath = adminAuthed ? '/admin/dashboard' : '/admin/login';

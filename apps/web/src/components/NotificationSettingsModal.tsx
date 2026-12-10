@@ -47,6 +47,7 @@ interface NotificationSettingsModalProps {
   onSaveAndActivate: () => void;
   onSendTestNotification: () => void;
   onOpenFeedback?: () => void;
+  onInboxRead?: () => void;
 }
 
 export function NotificationSettingsModal({
@@ -58,6 +59,7 @@ export function NotificationSettingsModal({
   onSaveAndActivate,
   onSendTestNotification,
   onOpenFeedback,
+  onInboxRead,
 }: NotificationSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<'inbox' | 'schedule'>('inbox');
   const [inboxItems, setInboxItems] = useState<UserInboxItem[]>(() => loadUserInboxLocal(userId));
@@ -71,15 +73,16 @@ export function NotificationSettingsModal({
         const list = await fetchUserInbox(userId, { force });
         setInboxItems(list);
         markInboxReadNow(userId);
+        onInboxRead?.();
       } finally {
         setLoadingInbox(false);
       }
     },
-    [userId],
+    [userId, onInboxRead],
   );
 
   useEffect(() => {
-    void loadInbox(false);
+    void loadInbox(true);
   }, [loadInbox]);
 
   const update = <K extends keyof NotificationPreferences>(

@@ -46,6 +46,7 @@ import {
   scheduleDailyLocalNotifications,
   sendTestNotification,
   syncAdminNotificationConfig,
+  triggerInboxDeviceNotification,
   type FinancialSummarySnapshot,
   type NotificationPreferences,
 } from './lib/notifications';
@@ -63,7 +64,11 @@ import {
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
 import {
   fetchSystemControl,
+  fetchUserInbox,
+  getLastNotifiedInboxAt,
+  getUnreadInboxCount,
   loadSystemControlLocal,
+  markInboxNotifiedAt,
   submitUserFeedback,
   SYSTEM_CONTROL_STORAGE_KEY,
   type SystemControlConfig,
@@ -127,6 +132,9 @@ export function App() {
   const [donationMilestoneMode, setDonationMilestoneMode] = useState(false);
   const [checkingMaintenance, setCheckingMaintenance] = useState(false);
   const [maintenanceRetryNote, setMaintenanceRetryNote] = useState<string | null>(null);
+  const [unreadInboxCount, setUnreadInboxCount] = useState(0);
+  const [inboxToast, setInboxToast] = useState<{ title: string; body: string } | null>(null);
+  const lastInboxCheckRef = useRef(0);
 
   useEffect(() => {
     fetchSystemControl()
@@ -141,6 +149,49 @@ export function App() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  // Cek otomatis balasan Admin & pengumuman baru -> munculkan badge di Lonceng, banner di aplikasi, & notif HP/browser
+  useEffect(() => {
+    if (!authReady || (!user && !guestMode)) return;
+    const uid = user?.uid ?? null;
+
+    const checkInboxForAlerts = async (forceCheck = false) => {
+      const now = Date.now();
+      if (!forceCheck && now - lastInboxCheckRef.current < 2 * 60 * 1000) return;
+      lastInboxCheckRef.current = now;
+
+      try {
+        const items = await fetchUserInbox(uid, { force: true });
+        setUnreadInboxCount(getUnreadInboxCount(items, uid));
+
+        const lastNotified = getLastNotifiedInboxAt(uid);
+        const newest = items.find((item) => item.createdAt > lastNotified && item.createdAt > 0);
+        if (newest) {
+          markInboxNotifiedAt(uid, newest.createdAt);
+          setInboxToast({ title: newest.title, body: newest.body });
+          void triggerInboxDeviceNotification(newest.title, newest.body);
+        }
+      } catch {
+        // Abaikan jika offline
+      }
+    };
+
+    void checkInboxForAlerts(true);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkInboxForAlerts(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [authReady, user, guestMode]);
+
+  useEffect(() => {
+    if (!inboxToast) return;
+    const t = setTimeout(() => setInboxToast(null), 6500);
+    return () => clearTimeout(t);
+  }, [inboxToast]);
 
   useEffect(() => {
     if (!user) {
@@ -1168,8 +1219,14 @@ export function App() {
                 className="relative p-2 sm:p-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition active:scale-95"
               >
                 <Bell className="w-5 h-5" />
-                {transactions.length > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400" />
+                {unreadInboxCount > 0 ? (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F472B6] border-2 border-white text-white text-[9.5px] font-extrabold flex items-center justify-center">
+                    {unreadInboxCount > 9 ? '9+' : unreadInboxCount}
+                  </span>
+                ) : (
+                  transactions.length > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400" />
+                  )
                 )}
               </button>
               <button
@@ -3231,7 +3288,47 @@ export function App() {
             setNotifModalOpen(false);
             setFeedbackModalOpen(true);
           }}
+          onInboxRead={() => setUnreadInboxCount(0)}
         />
+      )}
+
+      {/* Popup Banner Notifikasi Baru di Dalam Aplikasi (klik langsung buka Kotak Masuk) */}
+      {inboxToast && !notifModalOpen && (
+        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm animate-[fadeInUp_0.3s_ease-out]">
+          <div className="flex items-start gap-2.5 px-4 py-3 rounded-3xl bg-white border-2 border-[#1E3A5F] shadow-[0_6px_0_#1E3A5F]">
+            <button
+              type="button"
+              onClick={() => {
+                setInboxToast(null);
+                handleRequestPushNotification();
+              }}
+              className="flex-1 flex items-start gap-2.5 text-left min-w-0"
+            >
+              <span className="w-9 h-9 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] flex items-center justify-center shrink-0 mt-0.5">
+                <Bell className="w-4 h-4 text-[#DB2777]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#1E3A5F] leading-snug truncate">
+                  {inboxToast.title}
+                </p>
+                <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-snug">
+                  {inboxToast.body}
+                </p>
+                <p className="text-[10px] font-bold text-[#DB2777] mt-1">
+                  Ketuk untuk buka Kotak Masuk
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInboxToast(null)}
+              aria-label="Tutup notifikasi"
+              className="p-1 rounded-full bg-slate-100 text-slate-400 hover:text-slate-600 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Cute Cloud & Cat Logout Confirmation Modal */}

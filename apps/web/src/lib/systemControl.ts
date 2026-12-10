@@ -256,7 +256,8 @@ export interface UserInboxItem {
 
 const USER_INBOX_CACHE_PREFIX = 'catatku_user_inbox_v1_';
 const USER_INBOX_LAST_READ_PREFIX = 'catatku_user_inbox_read_v1_';
-const USER_INBOX_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit — hemat kuota Firestore
+const USER_INBOX_LAST_NOTIFIED_PREFIX = 'catatku_user_inbox_notified_v1_';
+const USER_INBOX_CACHE_TTL_MS = 15 * 1000; // 15 detik — langsung segar saat klik Lonceng
 
 interface CachedUserInbox {
   fetchedAt: number;
@@ -277,6 +278,27 @@ export function loadUserInboxLocal(userId: string | null): UserInboxItem[] {
 export function markInboxReadNow(userId: string | null): void {
   try {
     localStorage.setItem(`${USER_INBOX_LAST_READ_PREFIX}${userId || 'guest'}`, String(Date.now()));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getLastNotifiedInboxAt(userId: string | null): number {
+  try {
+    return Number(
+      localStorage.getItem(`${USER_INBOX_LAST_NOTIFIED_PREFIX}${userId || 'guest'}`) || '0',
+    );
+  } catch {
+    return 0;
+  }
+}
+
+export function markInboxNotifiedAt(userId: string | null, timestamp: number): void {
+  try {
+    localStorage.setItem(
+      `${USER_INBOX_LAST_NOTIFIED_PREFIX}${userId || 'guest'}`,
+      String(timestamp),
+    );
   } catch {
     // Ignore
   }

@@ -880,3 +880,44 @@ export async function listenForegroundMessages(
     handleIncoming(title, body);
   });
 }
+
+export async function triggerInboxDeviceNotification(title: string, body: string): Promise<void> {
+  const cleanTitle = title.trim() || 'Catatanku ID';
+  const cleanBody = body.trim() || 'Ada pesan baru di Kotak Masuk kamu.';
+
+  if (isNativeCapacitor()) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display !== 'granted') return;
+      await ensureAndroidChannels();
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: 9000 + (Math.floor(Date.now() / 1000) % 900),
+            title: cleanTitle,
+            body: cleanBody,
+            largeBody: cleanBody,
+            channelId: CHANNEL_STANDARD_SOUND,
+            smallIcon: NOTIFICATION_SMALL_ICON,
+            iconColor: NOTIFICATION_ICON_COLOR,
+            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
+          },
+        ],
+      });
+    } catch {
+      // Abaikan jika perangkat membatasi notifikasi lokal
+    }
+    return;
+  }
+
+  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(cleanTitle, {
+        body: cleanBody,
+        icon: '/cat-mascot.png',
+      });
+    } catch {
+      // Abaikan jika browser memblokir Notification constructor
+    }
+  }
+}
