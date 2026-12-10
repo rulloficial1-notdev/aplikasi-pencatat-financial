@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { Coffee, Download, Heart, X } from 'lucide-react';
+import { Directory, Filesystem } from '@capacitor/filesystem';
 import { doc, increment, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { CatatankuExport } from '../lib/catatankuExportPlugin';
+import { isNativeCapacitor } from '../lib/notifications';
 import { CatAvatarSvg } from './PastelIllustrations';
 import type { SystemControlConfig } from '../lib/systemControl';
 
@@ -17,8 +21,11 @@ export function DonationQrisModal({
   onClose,
   onDownloaded,
 }: DonationQrisModalProps) {
-  function handleDownloadQris() {
-    if (!config.donationQrisImage) return;
+  const [downloading, setDownloading] = useState(false);
+
+  async function handleDownloadQris() {
+    if (!config.donationQrisImage || downloading) return;
+    setDownloading(true);
     const todayIso = new Date().toISOString().slice(0, 10);
     setDoc(
       doc(db, 'system_stats', 'downloads'),
@@ -30,13 +37,69 @@ export function DonationQrisModal({
       { merge: true },
     ).catch(() => {});
 
-    const a = document.createElement('a');
-    a.href = config.donationQrisImage;
-    a.download = 'qris-catatanku-id.png';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    onDownloaded?.('Gambar QRIS tersimpan! Buka GoPay/DANA/m-banking untuk scan dari galeri.');
+    try {
+      const dataUrl = config.donationQrisImage;
+      const mimeMatch = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      const mimeType = mimeMatch?.[1] || 'image/jpeg';
+      const base64Data = mimeMatch?.[2] || '';
+      const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+      const fileName = `qris-catatanku-id.${ext}`;
+
+      if (isNativeCapacitor() && base64Data) {
+        await Filesystem.requestPermissions().catch(() => ({ publicStorage: 'granted' as const }));
+        try {
+          const nativeRes = await CatatankuExport.saveToDownloads({
+            fileName,
+            mimeType,
+            base64Data,
+          });
+          if (nativeRes?.saved) {
+            onDownloaded?.(
+              `QRIS tersimpan di ${nativeRes.displayPath || `Download/${fileName}`}! Buka GoPay/DANA/m-banking untuk scan dari galeri.`,
+            );
+            return;
+          }
+        } catch {
+          // Fallback ke @capacitor/filesystem
+        }
+
+        try {
+          await Filesystem.writeFile({
+            path: `Download/${fileName}`,
+            data: base64Data,
+            directory: Directory.ExternalStorage,
+            recursive: true,
+          });
+          onDownloaded?.(
+            `QRIS tersimpan di Download/${fileName}! Buka GoPay/DANA/m-banking untuk scan dari galeri.`,
+          );
+          return;
+        } catch {
+          await Filesystem.writeFile({
+            path: `CatatankuID/${fileName}`,
+            data: base64Data,
+            directory: Directory.Documents,
+            recursive: true,
+          });
+          onDownloaded?.(
+            `QRIS tersimpan di Documents/CatatankuID/${fileName}! Scan lewat galeri GoPay/DANA/m-banking.`,
+          );
+          return;
+        }
+      }
+
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      onDownloaded?.('Gambar QRIS tersimpan! Buka GoPay/DANA/m-banking untuk scan dari galeri.');
+    } catch {
+      onDownloaded?.('Gagal menyimpan otomatis. Kamu bisa screenshot langsung gambar QRIS di atas ya!');
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
@@ -128,11 +191,12 @@ export function DonationQrisModal({
         <div className="space-y-2 pt-0.5">
           <button
             type="button"
-            onClick={handleDownloadQris}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+            disabled={downloading}
+            onClick={() => void handleDownloadQris()}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            Unduh Gambar QRIS
+            {downloading ? 'Menyimpan QRIS...' : 'Unduh Gambar QRIS'}
           </button>
           <button
             type="button"
