@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection, doc, getDoc, getDocs, addDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
@@ -72,21 +72,159 @@ const SAMPLE_ALL_WALLETS = [
   { id: 'w-3', user: 'Raka Pratama', name: 'Tunai', balance: 550000 },
 ];
 
+const ADMIN_AUTH_SALT = 'catatanku-admin-v2-salt::';
+const ADMIN_PASSWORD_SHA256 =
+  '9062ad7634383a6e4306e6b59500d36ad3c2b1c07e710f84d275818a7fe9cc33';
+const ADMIN_LOCK_STORAGE_KEY = 'catatku_admin_lock_v1';
+const MAX_ADMIN_LOGIN_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_MS = 60_000;
+const CAPTCHA_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateCaptchaCode(length = 6): string {
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += CAPTCHA_ALPHABET[bytes[i] % CAPTCHA_ALPHABET.length];
+  }
+  return out;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const encoded = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function loadAdminLockState(): { attempts: number; lockedUntil: number } {
+  try {
+    const raw = localStorage.getItem(ADMIN_LOCK_STORAGE_KEY);
+    if (!raw) return { attempts: 0, lockedUntil: 0 };
+    const parsed = JSON.parse(raw) as { attempts?: number; lockedUntil?: number };
+    return {
+      attempts: Number(parsed.attempts) || 0,
+      lockedUntil: Number(parsed.lockedUntil) || 0,
+    };
+  } catch {
+    return { attempts: 0, lockedUntil: 0 };
+  }
+}
+
 export function AdminPortal() {
   const [adminAuthed, setAdminAuthed] = useState(() => sessionStorage.getItem('catatku_admin_session') === 'active');
   const [menu, setMenu] = useState<AdminMenu>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Login states
+  // Login states (hardened: hidden email, strict SHA-256 password, visual Canvas CAPTCHA, lockout)
   const [email, setEmail] = useState('');
+  const [showEmail, setShowEmail] = useState(false);
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [captchaCode, setCaptchaCode] = useState(() => generateCaptchaCode(6));
+  const [captchaInput, setCaptchaInput] = useState('');
+  const [verifyingLogin, setVerifyingLogin] = useState(false);
+  const [lockState, setLockState] = useState(() => loadAdminLockState());
+  const [lockSecondsLeft, setLockSecondsLeft] = useState(() => {
+    const rem = Math.ceil((loadAdminLockState().lockedUntil - Date.now()) / 1000);
+    return rem > 0 ? rem : 0;
+  });
+  const captchaCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const refreshCaptcha = useCallback(() => {
+    setCaptchaCode(generateCaptchaCode(6));
+    setCaptchaInput('');
+  }, []);
+
+  useEffect(() => {
+    if (adminAuthed) return;
+    const canvas = captchaCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Pastel sky background
+    ctx.fillStyle = '#EBF5FF';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle noise lines
+    const lineColors = ['#7DD3FC', '#F9A8D4', '#94A3B8', '#FCD34D'];
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = lineColors[i % lineColors.length];
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.random() * w * 0.25, Math.random() * h);
+      ctx.bezierCurveTo(
+        Math.random() * w,
+        Math.random() * h,
+        Math.random() * w,
+        Math.random() * h,
+        w - Math.random() * w * 0.25,
+        Math.random() * h,
+      );
+      ctx.stroke();
+    }
+
+    // Speckle dots
+    for (let i = 0; i < 45; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(30,58,95,0.22)' : 'rgba(244,114,182,0.35)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * w, Math.random() * h, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw distorted characters
+    const stepX = (w - 28) / captchaCode.length;
+    for (let i = 0; i < captchaCode.length; i++) {
+      const ch = captchaCode[i];
+      ctx.save();
+      const x = 18 + i * stepX + (Math.random() * 4 - 2);
+      const y = h / 2 + 8 + (Math.random() * 6 - 3);
+      const angle = (Math.random() - 0.5) * 0.45;
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = i % 2 === 0 ? '#1E3A5F' : '#9D174D';
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+    }
+  }, [captchaCode, adminAuthed]);
+
+  useEffect(() => {
+    if (lockSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      const rem = Math.ceil((lockState.lockedUntil - Date.now()) / 1000);
+      if (rem <= 0) {
+        setLockSecondsLeft(0);
+        const reset = { attempts: 0, lockedUntil: 0 };
+        setLockState(reset);
+        try {
+          localStorage.setItem(ADMIN_LOCK_STORAGE_KEY, JSON.stringify(reset));
+        } catch {
+          // Ignore
+        }
+      } else {
+        setLockSecondsLeft(rem);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockSecondsLeft, lockState.lockedUntil]);
 
   // Users & Inspector
   const [users, setUsers] = useState<AdminUserItem[]>([]);
 
   useEffect(() => {
+    if (!adminAuthed) return;
     let cancelled = false;
     getDocs(collection(db, 'users'))
       .then((snap) => {
@@ -135,7 +273,7 @@ export function AdminPortal() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [adminAuthed]);
   const [searchQuery, setSearchQuery] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'active' | 'inactive' | 'fcm'>('all');
   const [inspectedUser, setInspectedUser] = useState<AdminUserItem | null>(null);
@@ -282,16 +420,74 @@ export function AdminPortal() {
     }
   }, [adminAuthed]);
 
-  function handleAdminLogin(e: React.FormEvent) {
+  function registerFailedAdminAttempt(message: string) {
+    const nextAttempts = lockState.attempts + 1;
+    const lockedUntil =
+      nextAttempts >= MAX_ADMIN_LOGIN_ATTEMPTS ? Date.now() + ADMIN_LOCKOUT_MS : 0;
+    const next = { attempts: nextAttempts, lockedUntil };
+    setLockState(next);
+    try {
+      localStorage.setItem(ADMIN_LOCK_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+    if (lockedUntil > 0) {
+      setLockSecondsLeft(Math.ceil(ADMIN_LOCKOUT_MS / 1000));
+      setErrorMsg('Terlalu banyak percobaan gagal! Akses login dikunci 60 detik.');
+    } else {
+      const remaining = MAX_ADMIN_LOGIN_ATTEMPTS - nextAttempts;
+      setErrorMsg(`${message} (Sisa percobaan: ${remaining}x)`);
+    }
+    refreshCaptcha();
+  }
+
+  async function handleAdminLogin(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.trim() || password.length < 6) {
-      setErrorMsg('Email admin atau kata sandi tidak valid.');
+    if (lockSecondsLeft > 0) {
+      setErrorMsg(`Login sementara dikunci. Tunggu ${lockSecondsLeft} detik lagi.`);
       return;
     }
-    sessionStorage.setItem('catatku_admin_session', 'active');
-    setPassword('');
-    setAdminAuthed(true);
-    setSuccessMsg('Berhasil masuk ke Dashboard Admin!');
+
+    const trimmedEmail = email.trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      registerFailedAdminAttempt('Format email admin tidak valid.');
+      return;
+    }
+
+    if (captchaInput.trim().toUpperCase() !== captchaCode) {
+      registerFailedAdminAttempt('Kode CAPTCHA salah. Silakan masukkan kode baru!');
+      return;
+    }
+
+    setVerifyingLogin(true);
+    try {
+      const digest = await sha256Hex(`${ADMIN_AUTH_SALT}${password}`);
+      if (digest !== ADMIN_PASSWORD_SHA256) {
+        registerFailedAdminAttempt('Email atau kata sandi admin salah.');
+        return;
+      }
+
+      const reset = { attempts: 0, lockedUntil: 0 };
+      setLockState(reset);
+      setLockSecondsLeft(0);
+      try {
+        localStorage.setItem(ADMIN_LOCK_STORAGE_KEY, JSON.stringify(reset));
+      } catch {
+        // Ignore
+      }
+      sessionStorage.setItem('catatku_admin_session', 'active');
+      setEmail('');
+      setPassword('');
+      setCaptchaInput('');
+      setAdminAuthed(true);
+      setSuccessMsg('Verifikasi berhasil! Selamat datang di Dashboard Admin.');
+    } catch {
+      setErrorMsg('Gagal memverifikasi keamanan browser. Coba refresh halaman.');
+      refreshCaptcha();
+    } finally {
+      setVerifyingLogin(false);
+    }
   }
 
   const filteredUsers = users.filter((u) => {
@@ -319,31 +515,43 @@ export function AdminPortal() {
             <p className="text-xs text-slate-500 mt-1">Masuk untuk mengelola sistem & notifikasi</p>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="space-y-3.5">
+          <form onSubmit={handleAdminLogin} autoComplete="off" className="space-y-3.5">
             <div>
-              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">Email Admin</label>
+              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                Email Admin <span className="text-[10px] font-semibold text-slate-400">(Disembunyikan)</span>
+              </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
-                  type="email"
+                  type={showEmail ? 'text' : 'password'}
                   required
-                  placeholder="admin@catatanku.id"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Masukkan email rahasia admin"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-[#1E3A5F] focus:outline-none focus:border-sky-300"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-[#1E3A5F] focus:outline-none focus:border-sky-300"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowEmail((v) => !v)}
+                  aria-label={showEmail ? 'Sembunyikan email' : 'Lihat email sementara'}
+                  className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600"
+                >
+                  {showEmail ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">Kata Sandi</label>
+              <label className="block text-xs font-bold text-[#1E3A5F] mb-1">Kata Sandi Ketat</label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
                   type={showPass ? 'text' : 'password'}
                   required
-                  minLength={6}
-                  placeholder="Minimal 6 karakter"
+                  autoComplete="new-password"
+                  placeholder="Masukkan kata sandi admin"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-[#1E3A5F] focus:outline-none focus:border-pink-300"
@@ -351,6 +559,7 @@ export function AdminPortal() {
                 <button
                   type="button"
                   onClick={() => setShowPass(!showPass)}
+                  aria-label={showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
                   className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600"
                 >
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -358,11 +567,60 @@ export function AdminPortal() {
               </div>
             </div>
 
+            {/* Visual Anti-Bot CAPTCHA */}
+            <div className="p-3 rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6] space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-extrabold text-[#1E3A5F] flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0369A1]" />
+                  Verifikasi CAPTCHA
+                </label>
+                <button
+                  type="button"
+                  onClick={refreshCaptcha}
+                  className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0369A1] hover:text-sky-800 transition"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Ganti Kode
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <canvas
+                  ref={captchaCanvasRef}
+                  width={168}
+                  height={48}
+                  aria-label="Gambar kode keamanan CAPTCHA"
+                  className="rounded-xl border-2 border-[#1E3A5F]/20 bg-[#EBF5FF] shrink-0 select-none"
+                />
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="6 karakter"
+                  value={captchaInput}
+                  onChange={(e) => setCaptchaInput(e.target.value.toUpperCase())}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-sky-200 text-sm font-extrabold tracking-widest uppercase text-center text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+                />
+              </div>
+            </div>
+
+            {lockSecondsLeft > 0 && (
+              <div className="rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] px-3 py-2 text-center text-[11px] font-bold text-[#9D174D]">
+                Akses login sementara dikunci. Coba lagi dalam {lockSecondsLeft} detik.
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400"
+              disabled={verifyingLogin || lockSecondsLeft > 0}
+              className="w-full py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] disabled:opacity-50"
             >
-              Masuk ke Dashboard Admin
+              {verifyingLogin
+                ? 'Memverifikasi Keamanan...'
+                : lockSecondsLeft > 0
+                  ? `Terkunci (${lockSecondsLeft}d)`
+                  : 'Masuk ke Dashboard Admin'}
             </button>
           </form>
         </div>
