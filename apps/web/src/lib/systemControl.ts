@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { adminDb, db } from './firebase';
 
 export type AnnouncementTone = 'info' | 'promo' | 'warning';
 
@@ -193,13 +193,13 @@ export async function saveSystemControlRemote(
     updatedAt: Date.now(),
   };
   saveSystemControlLocal(next);
-  await setDoc(doc(db, 'system_config', 'app_control'), next, { merge: true });
+  await setDoc(doc(adminDb, 'system_config', 'app_control'), next, { merge: true });
   return next;
 }
 
 export async function logAdminAuditAction(action: string, detail: string): Promise<void> {
   try {
-    await addDoc(collection(db, 'admin_audit_logs'), {
+    await addDoc(collection(adminDb, 'admin_audit_logs'), {
       action,
       detail,
       createdAt: Date.now(),
@@ -235,7 +235,7 @@ export async function replyToUserFeedback(
 ): Promise<{ adminReply: string; repliedAt: number }> {
   const clean = replyText.trim();
   const repliedAt = Date.now();
-  await updateDoc(doc(db, 'user_feedback', feedbackId), {
+  await updateDoc(doc(adminDb, 'user_feedback', feedbackId), {
     adminReply: clean,
     repliedAt,
     resolved: true,

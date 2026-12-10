@@ -10,8 +10,8 @@ import {
   query,
   updateDoc,
 } from 'firebase/firestore';
-import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { auth, db } from '../lib/firebase';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { adminAuth as auth, adminDb as db } from '../lib/firebase';
 import {
   Activity,
   AlertTriangle,
@@ -282,9 +282,35 @@ async function compressQrisImageToDataUrl(file: File): Promise<string> {
 }
 
 export function AdminPortal() {
-  const [adminAuthed, setAdminAuthed] = useState(
-    () => sessionStorage.getItem('catatku_admin_session') === 'active',
-  );
+  const [adminAuthed, setAdminAuthed] = useState(false);
+  const [adminAuthChecked, setAdminAuthChecked] = useState(false);
+
+  // Sinkronkan sesi Admin dengan Firebase adminAuth terpisah agar tidak pernah bentrok dengan sesi user biasa
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      const hasSessionFlag = sessionStorage.getItem('catatku_admin_session') === 'active';
+      if (!hasSessionFlag || !u?.email) {
+        if (hasSessionFlag && !u?.email) {
+          sessionStorage.removeItem('catatku_admin_session');
+        }
+        setAdminAuthed(false);
+        setAdminAuthChecked(true);
+        return;
+      }
+      void sha256Hex(`${ADMIN_AUTH_SALT}${u.email.toLowerCase()}`)
+        .then((digest) => {
+          if (digest === ADMIN_EMAIL_SHA256) {
+            setAdminAuthed(true);
+          } else {
+            sessionStorage.removeItem('catatku_admin_session');
+            setAdminAuthed(false);
+          }
+        })
+        .catch(() => setAdminAuthed(false))
+        .finally(() => setAdminAuthChecked(true));
+    });
+    return () => unsub();
+  }, []);
   const [menu, setMenu] = useState<AdminMenu>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -683,18 +709,19 @@ export function AdminPortal() {
 
   useEffect(() => {
     if (!adminAuthed) return;
-    void syncAdminSnapshot(false);
+    void syncAdminSnapshot(true);
     fetchAdminNotificationConfig()
       .then((cfg) => setNotifConfig(cfg))
       .catch(() => {});
   }, [adminAuthed, syncAdminSnapshot]);
 
   useEffect(() => {
+    if (!adminAuthChecked) return;
     const targetPath = adminAuthed ? '/admin/dashboard' : '/admin/login';
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, '', targetPath);
     }
-  }, [adminAuthed]);
+  }, [adminAuthed, adminAuthChecked]);
 
   function registerFailedAdminAttempt(message: string) {
     const nextAttempts = lockState.attempts + 1;

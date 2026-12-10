@@ -17,6 +17,12 @@ export const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
 export const db = getFirestore(firebaseApp);
 
+// Instance Firebase terpisah khusus Admin Portal agar sesi login Admin
+// tidak pernah bentrok/ketimpa oleh sesi login user biasa di browser yang sama!
+export const adminFirebaseApp = initializeApp(firebaseConfig, 'catatanku-admin');
+export const adminAuth = getAuth(adminFirebaseApp);
+export const adminDb = getFirestore(adminFirebaseApp);
+
 export async function getFirebaseMessaging() {
   if (await isSupported()) {
     return getMessaging(firebaseApp);

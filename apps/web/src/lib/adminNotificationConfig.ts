@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { adminDb, db } from './firebase';
 import { apiClient } from './apiClient';
 
 export type AdminSoundMode = 'custom_audio' | 'tts' | 'standard';
@@ -364,7 +364,7 @@ export async function persistAdminNotificationConfig(
   }
 
   try {
-    await setDoc(doc(db, 'system_config', 'notifications'), nextConfig, { merge: true });
+    await setDoc(doc(adminDb, 'system_config', 'notifications'), nextConfig, { merge: true });
     syncedRemote = true;
   } catch {
     // Safe fallback if Firestore rules/network disallow write
