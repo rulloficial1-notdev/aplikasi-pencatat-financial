@@ -9,6 +9,7 @@ declare global {
         options: {
           sitekey: string;
           theme?: 'light' | 'dark' | 'auto';
+          size?: 'normal' | 'flexible' | 'compact';
           language?: string;
           callback?: (token: string) => void;
           'expired-callback'?: () => void;
@@ -56,6 +57,7 @@ export function CloudflareTurnstileWidget({
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: 'light',
+        size: 'flexible',
         language: 'id',
         callback: (token: string) => {
           if (cancelled) return;
@@ -159,7 +161,7 @@ export function CloudflareTurnstileWidget({
                 : 'Wajib Cek'}
         </span>
       </div>
-      <div ref={containerRef} className="flex justify-center min-h-[65px] items-center" />
+      <div ref={containerRef} className="w-full flex justify-center min-h-[65px] items-center overflow-hidden" />
     </div>
   );
 }

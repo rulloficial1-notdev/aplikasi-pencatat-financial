@@ -984,7 +984,12 @@ export function App() {
   }
 
   if (!user && !guestMode) {
-    return <AuthScreen onGuestEnter={() => setGuestMode(true)} />;
+    return (
+      <AuthScreen
+        onGuestEnter={() => setGuestMode(true)}
+        turnstileSiteKey={systemControl.turnstileSiteKey}
+      />
+    );
   }
 
   return (

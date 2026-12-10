@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -8,12 +9,17 @@ import {
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { PastelDecorSvg } from './PastelIllustrations';
+import { CloudflareTurnstileWidget } from './CloudflareTurnstileWidget';
 
 interface AuthScreenProps {
   onGuestEnter: () => void;
+  turnstileSiteKey?: string;
 }
 
-export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
+export function AuthScreen({
+  onGuestEnter: _onGuestEnter,
+  turnstileSiteKey = '',
+}: AuthScreenProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -23,6 +29,13 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
   const [notif, setNotif] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetCounter, setTurnstileResetCounter] = useState(0);
+
+  const requireTurnstile = Boolean(turnstileSiteKey.trim() && !Capacitor.isNativePlatform());
+  const handleTurnstileToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+  }, []);
 
   useEffect(() => {
     if (!notif) return;
@@ -33,6 +46,13 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setNotif(null);
+    if (requireTurnstile && !turnstileToken) {
+      setNotif({
+        type: 'error',
+        text: 'Tunggu verifikasi keamanan Cloudflare Turnstile selesai terlebih dahulu ya!',
+      });
+      return;
+    }
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -65,6 +85,10 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
         ? 'Email ini sudah terdaftar. Silakan masuk ya!'
         : 'Gagal memproses. Periksa kembali data kamu.';
       setNotif({ type: 'error', text: friendly });
+      if (requireTurnstile) {
+        setTurnstileToken(null);
+        setTurnstileResetCounter((c) => c + 1);
+      }
     } finally {
       setLoading(false);
     }
@@ -302,9 +326,17 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
               </div>
             )}
 
+            {requireTurnstile && (
+              <CloudflareTurnstileWidget
+                siteKey={turnstileSiteKey.trim()}
+                resetTrigger={turnstileResetCounter}
+                onTokenChange={handleTurnstileToken}
+              />
+            )}
+
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (requireTurnstile && !turnstileToken)}
               className="relative w-full py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 active:translate-y-0.5 active:border-b-2 text-white font-bold text-sm transition border-b-4 border-pink-400 shadow-[0_6px_16px_rgba(244,114,182,0.35)] disabled:opacity-60 overflow-hidden"
             >
               <span className="pointer-events-none absolute inset-x-3 top-1 h-2 rounded-full bg-white/35" />
@@ -325,6 +357,8 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
           onClick={() => {
             setMode(mode === 'login' ? 'register' : 'login');
             setNotif(null);
+            setTurnstileToken(null);
+            setTurnstileResetCounter((c) => c + 1);
           }}
           className="w-full mt-4 bg-white/90 hover:bg-white rounded-2xl px-4 py-3 border border-sky-100 shadow-sm text-center text-xs text-slate-600 transition active:scale-[0.99]"
         >
