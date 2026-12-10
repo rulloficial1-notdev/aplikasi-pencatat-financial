@@ -2705,7 +2705,7 @@ export function App() {
           }}
           className={
             tourPreviewTxModal
-              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-5 sm:px-4 overflow-hidden'
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-4 sm:px-4 overflow-hidden'
               : 'fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto'
           }
         >
@@ -2713,8 +2713,10 @@ export function App() {
             data-tour="tx-modal-form"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitModal}
-            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl p-4 sm:p-6 shadow-xl border-2 border-[#B8E0F6] space-y-3.5 animate-[fadeInUp_0.25s_ease-out] ${
-              tourPreviewTxModal ? 'max-h-[45vh]' : 'max-h-[90vh]'
+            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#B8E0F6] animate-[fadeInUp_0.25s_ease-out] ${
+              tourPreviewTxModal
+                ? 'max-h-[52vh] p-3.5 sm:p-5 space-y-2'
+                : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
             }`}
           >
             {/* Cute Cloud & Flower Accents (safely positioned in top corners) */}

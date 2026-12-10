@@ -460,7 +460,7 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.40 : 0.32;
+        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.56 : 0.34;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
