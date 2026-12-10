@@ -1,0 +1,12 @@
+{
+  "maintenanceEnabled": false,
+  "maintenanceTitle": "Sedang Pemeliharaan Sebentar",
+  "maintenanceMessage": "Catatanku ID sedang diperbarui agar makin cepat, aman, dan nyaman dipakai. Coba buka lagi beberapa menit lagi ya!",
+  "maintenanceEta": "Estimasi selesai: 15 menit",
+  "announcementEnabled": false,
+  "announcementTone": "info",
+  "announcementTitle": "Info Terbaru Catatanku ID",
+  "announcementMessage": "Terima kasih sudah menggunakan Catatanku ID! Jangan lupa catat pengeluaranmu hari ini ya.",
+  "turnstileSiteKey": "",
+  "updatedAt": 0
+}

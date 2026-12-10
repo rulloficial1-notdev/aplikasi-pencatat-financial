@@ -9,15 +9,20 @@ import {
   Download,
   HelpCircle,
   Home,
+  Megaphone,
+  MessageSquarePlus,
   Pencil,
   PieChart,
   Plus,
+  RefreshCw,
+  ShieldAlert,
   Smartphone,
   Target,
   Trash2,
   User as UserIcon,
   Utensils,
   Wallet as WalletIcon,
+  Wrench,
   X,
   Bike,
   CheckCircle2,
@@ -28,7 +33,7 @@ import {
   TrendingDown,
 } from 'lucide-react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
 import { playCuteClickSound } from './lib/sound';
@@ -56,6 +61,12 @@ import {
   persistFinanceSnapshot,
 } from './lib/financeSync';
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
+import {
+  fetchSystemControl,
+  loadSystemControlLocal,
+  submitUserFeedback,
+  type SystemControlConfig,
+} from './lib/systemControl';
 import { AuthScreen } from './components/AuthScreen';
 import { RemotionLoadingScreen } from './components/RemotionLoadingScreen';
 import { CatAvatarSvg, CatCoinMascotSvg, CatPieChartEmptySvg, CatQuestionNotebookSvg, SleepingWalletSvg } from './components/PastelIllustrations';
@@ -94,6 +105,56 @@ export function App() {
   const [guestMode, setGuestMode] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [enteringApp, setEnteringApp] = useState(false);
+  const [systemControl, setSystemControl] = useState<SystemControlConfig>(() =>
+    loadSystemControlLocal(),
+  );
+  const [showAnnouncement, setShowAnnouncement] = useState(true);
+  const [accountBlocked, setAccountBlocked] = useState(false);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<'saran' | 'bug' | 'pertanyaan'>('saran');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+
+  useEffect(() => {
+    fetchSystemControl()
+      .then((cfg) => setSystemControl(cfg))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setAccountBlocked(false);
+      return;
+    }
+    const statusCacheKey = `catatku_user_status_checked_${user.uid}`;
+    try {
+      const cached = JSON.parse(localStorage.getItem(statusCacheKey) || 'null') as {
+        blocked?: boolean;
+        checkedAt?: number;
+      } | null;
+      if (cached && typeof cached.checkedAt === 'number' && Date.now() - cached.checkedAt < 30 * 60 * 1000) {
+        setAccountBlocked(Boolean(cached.blocked));
+        return;
+      }
+    } catch {
+      // Ignore cache read error
+    }
+    getDoc(doc(db, 'users', user.uid))
+      .then((snap) => {
+        const data = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+        const isBlocked = data.active === false || data.status === 'Nonaktif';
+        setAccountBlocked(isBlocked);
+        try {
+          localStorage.setItem(
+            statusCacheKey,
+            JSON.stringify({ blocked: isBlocked, checkedAt: Date.now() }),
+          );
+        } catch {
+          // Ignore
+        }
+      })
+      .catch(() => {});
+  }, [user]);
 
   useEffect(() => {
     let authLoaded = false;
@@ -705,6 +766,7 @@ export function App() {
     setBudgetModalOpen(false);
     setDepositGoalTarget(null);
     setInitialBalanceOpen(false);
+    setFeedbackModalOpen(false);
     setProfileModalOpen(false);
     setNotifModalOpen(false);
     setLogoutModalOpen(false);
@@ -800,6 +862,72 @@ export function App() {
 
   if (!authReady || enteringApp) {
     return <RemotionLoadingScreen />;
+  }
+
+  if (systemControl.maintenanceEnabled) {
+    return (
+      <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white rounded-3xl p-6 border-2 border-[#1E3A5F] shadow-xl text-center space-y-4 animate-[fadeInUp_0.3s_ease-out]">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[#FFF9E6] border-2 border-[#1E3A5F] flex items-center justify-center">
+            <Wrench className="w-7 h-7 text-[#1E3A5F]" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-block px-3 py-0.5 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[11px] font-extrabold text-[#9D174D]">
+              Mode Pemeliharaan
+            </span>
+            <h1 className="text-lg font-extrabold text-[#1E3A5F]">
+              {systemControl.maintenanceTitle}
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {systemControl.maintenanceMessage}
+            </p>
+            {systemControl.maintenanceEta && (
+              <p className="text-[11px] font-bold text-[#0369A1] bg-[#EBF5FF] border border-[#B8E0F6] rounded-xl px-3 py-1.5 inline-block mt-1">
+                {systemControl.maintenanceEta}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const latest = await fetchSystemControl({ force: true });
+              setSystemControl(latest);
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Cek Status Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (accountBlocked && user) {
+    return (
+      <div className="min-h-screen w-full overflow-x-hidden bg-[#eef7fc] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white rounded-3xl p-6 border-2 border-[#1E3A5F] shadow-xl text-center space-y-4">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[#FFF0F6] border-2 border-[#1E3A5F] flex items-center justify-center">
+            <ShieldAlert className="w-7 h-7 text-[#DB2777]" />
+          </div>
+          <h1 className="text-lg font-extrabold text-[#1E3A5F]">Akun Sementara Dinonaktifkan</h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Akses akun <span className="font-bold text-[#1E3A5F]">{user.email}</span> sedang dinonaktifkan oleh admin. Hubungi admin Catatanku ID untuk mengaktifkan kembali.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountBlocked(false);
+              signOut(auth);
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar Akun
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (!user && !guestMode) {
@@ -922,6 +1050,36 @@ export function App() {
         </header>
 
         <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 space-y-6">
+          {/* Global Admin Announcement Banner */}
+          {systemControl.announcementEnabled && showAnnouncement && (
+            <div
+              className={`flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border-2 text-[#1E3A5F] ${
+                systemControl.announcementTone === 'promo'
+                  ? 'bg-[#FFF0F6] border-[#FFB7D5]'
+                  : systemControl.announcementTone === 'warning'
+                    ? 'bg-[#FFF9E6] border-amber-300'
+                    : 'bg-[#EBF5FF] border-[#B8E0F6]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-white border border-[#1E3A5F]/20 flex items-center justify-center shrink-0 mt-0.5">
+                  <Megaphone className="w-4 h-4 text-[#0369A1]" />
+                </span>
+                <div className="text-xs leading-snug min-w-0">
+                  <p className="font-extrabold text-[#1E3A5F]">{systemControl.announcementTitle}</p>
+                  <p className="text-slate-600 mt-0.5">{systemControl.announcementMessage}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAnnouncement(false)}
+                className="text-xs font-bold text-slate-400 hover:text-[#1E3A5F] px-1.5 py-0.5 shrink-0"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           {/* Daily Reminder Banner */}
           {showBanner && (
             <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#FFE9F2] border border-[#FFB7D5] text-[#1E3A5F]">
@@ -2277,6 +2435,18 @@ export function App() {
               Lihat Tutorial Panduan Lagi
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setProfileModalOpen(false);
+                setFeedbackModalOpen(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/25 font-bold text-xs transition"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-[#0369A1]" />
+              Kirim Saran / Lapor Bug
+            </button>
+
             <div className="pt-2 border-t border-slate-100">
               <button
                 type="button"
@@ -2291,6 +2461,91 @@ export function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Kirim Saran / Lapor Bug Modal (masuk ke Inbox Admin) */}
+      {feedbackModalOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setFeedbackModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!feedbackText.trim()) {
+                setErrorNotif('Tuliskan saran atau laporanmu dulu ya!');
+                return;
+              }
+              setSendingFeedback(true);
+              try {
+                await submitUserFeedback({
+                  userId: user?.uid ?? null,
+                  userName: profileName || user?.displayName || 'Pengguna',
+                  userEmail: user?.email || 'Mode Tamu',
+                  category: feedbackCategory,
+                  message: feedbackText.trim(),
+                });
+                setFeedbackText('');
+                setFeedbackModalOpen(false);
+                setSaveNotif('Terima kasih! Pesanmu sudah terkirim ke Admin Catatanku ID.');
+              } catch {
+                setErrorNotif('Gagal mengirim saran. Periksa koneksi internetmu ya!');
+              } finally {
+                setSendingFeedback(false);
+              }
+            }}
+            className="bg-white w-full max-w-sm rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-2xl space-y-3.5 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-[#1E3A5F] text-base">Kirim Saran / Lapor Bug</h4>
+              <button
+                type="button"
+                onClick={() => setFeedbackModalOpen(false)}
+                className="p-1 rounded-full bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'saran', label: 'Saran Fitur' },
+                  { id: 'bug', label: 'Lapor Bug' },
+                  { id: 'pertanyaan', label: 'Pertanyaan' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFeedbackCategory(opt.id)}
+                  className={`py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                    feedbackCategory === opt.id
+                      ? 'bg-[#FFF0F6] border-[#FFB7D5] text-[#9D174D]'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              required
+              rows={4}
+              placeholder="Ceritakan saran fitur atau kendala yang kamu alami..."
+              value={feedbackText}
+              onChange={(e) => setFeedbackText(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+            />
+            <button
+              type="submit"
+              disabled={sendingFeedback}
+              className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition disabled:opacity-60"
+            >
+              {sendingFeedback ? 'Mengirim...' : 'Kirim ke Admin'}
+            </button>
+          </form>
         </div>
       )}
 
