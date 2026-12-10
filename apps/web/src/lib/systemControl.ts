@@ -43,10 +43,10 @@ const ENV_TURNSTILE_SITE_KEY =
 export function createDefaultSystemControl(): SystemControlConfig {
   return {
     maintenanceEnabled: false,
-    maintenanceTitle: 'Sedang Pemeliharaan Sebentar',
+    maintenanceTitle: 'Bentar ya, lagi dirapiin dulu!',
     maintenanceMessage:
-      'Catatanku ID sedang diperbarui agar makin cepat, aman, dan nyaman dipakai. Coba buka lagi beberapa menit lagi ya!',
-    maintenanceEta: 'Estimasi selesai: 15 menit',
+      'Lagi beres-beres beberapa hal biar nanti pas kamu nyatet makin enteng dan lancar. Santai aja, saldo sama catatanmu tetap aman kok.',
+    maintenanceEta: 'Kira-kira 15 menit lagi balik',
     announcementEnabled: false,
     announcementTone: 'info',
     announcementTitle: 'Info Terbaru Catatanku ID',

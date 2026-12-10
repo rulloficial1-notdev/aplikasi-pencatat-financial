@@ -366,3 +366,102 @@ export function CatCheckmarkSvg() {
     </svg>
   );
 }
+
+export function CatMaintenanceSvg() {
+  return (
+    <svg viewBox="0 0 180 132" className="w-44 h-32 mx-auto select-none" aria-hidden="true">
+      {/* Soft Pastel Clouds Behind */}
+      <path
+        d="M22 114h136a13 13 0 001.5-25.8A18 18 0 00126 80a16 16 0 00-27 4A14 14 0 0066 86a12 12 0 00-44 28z"
+        fill="#EBF5FF"
+        stroke="#1E3A5F"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 42h24a6 6 0 001-11.9A8 8 0 0026 27a6 6 0 00-10 15z"
+        fill="#FFF0F6"
+        stroke="#1E3A5F"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      {/* Twinkle Star & Little Heart */}
+      <path
+        d="M148 22l2 4.2 4.6.6-3.3 3.2.8 4.6-4.1-2.1-4.1 2.1.8-4.6-3.3-3.2 4.6-.6L148 22z"
+        fill="#FEF08A"
+        stroke="#1E3A5F"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M34 62s-3.5-2.2-4.6-4.4c-.8-1.6.3-3.4 2-3.4 1 0 1.8.6 2.6 1.4.8-.8 1.6-1.4 2.6-1.4 1.7 0 2.8 1.8 2 3.4-1.1 2.2-4.6 4.4-4.6 4.4z"
+        fill="#FFB7D5"
+        stroke="#1E3A5F"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+
+      {/* Cat Ears peeking beside helmet */}
+      <path d="M62 46L54 24l20 11z" fill="#B8E0F6" stroke="#1E3A5F" strokeWidth="2.6" strokeLinejoin="round" />
+      <path d="M63 40l-4-9 10 5z" fill="#FFB7D5" />
+      <path d="M118 46l8-22-20 11z" fill="#B8E0F6" stroke="#1E3A5F" strokeWidth="2.6" strokeLinejoin="round" />
+      <path d="M117 40l4-9-10 5z" fill="#FFB7D5" />
+
+      {/* Cat Body */}
+      <ellipse cx="90" cy="96" rx="26" ry="17" fill="#B8E0F6" stroke="#1E3A5F" strokeWidth="2.6" />
+      <ellipse cx="90" cy="99" rx="14" ry="11" fill="#FFFFFF" />
+
+      {/* Cat Head */}
+      <ellipse cx="90" cy="60" rx="31" ry="24" fill="#B8E0F6" stroke="#1E3A5F" strokeWidth="2.6" />
+      <path d="M70 76c0-12 9-21 20-21s20 9 20 21c-6 4-13 6-20 6s-14-2-20-6z" fill="#FFFFFF" />
+
+      {/* Cute Yellow Safety Hard Hat */}
+      <path
+        d="M62 44c2-16 14-25 28-25s26 9 28 25z"
+        fill="#FEF08A"
+        stroke="#1E3A5F"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <rect x="84" y="19" width="12" height="23" rx="5" fill="#FDE047" stroke="#1E3A5F" strokeWidth="2.2" />
+      <path
+        d="M56 44h68a4 4 0 010 8H56a4 4 0 010-8z"
+        fill="#FDE047"
+        stroke="#1E3A5F"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+
+      {/* Focused Happy Cat Eyes & Rosy Cheeks */}
+      <circle cx="77" cy="61" r="4" fill="#1E3A5F" />
+      <circle cx="75.6" cy="59.6" r="1.4" fill="#FFFFFF" />
+      <circle cx="103" cy="61" r="4" fill="#1E3A5F" />
+      <circle cx="101.6" cy="59.6" r="1.4" fill="#FFFFFF" />
+      <ellipse cx="68" cy="68" rx="4.5" ry="2.6" fill="#FFB7D5" />
+      <ellipse cx="112" cy="68" rx="4.5" ry="2.6" fill="#FFB7D5" />
+      <ellipse cx="90" cy="66" rx="2.2" ry="1.5" fill="#F472B6" />
+      <path
+        d="M85 70c1.5 2.4 3.5 2.4 5 0 1.5 2.4 3.5 2.4 5 0"
+        fill="none"
+        stroke="#1E3A5F"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+
+      {/* Little Pastel Wrench held in right paw */}
+      <g transform="rotate(24 126 88)">
+        <rect x="115" y="84" width="24" height="8" rx="4" fill="#FFB7D5" stroke="#1E3A5F" strokeWidth="2.3" />
+        <path
+          d="M138 80a8 8 0 110 16 8 8 0 01-4-1.1l3.5-4.4a3 3 0 000-5l-3.5-4.4A8 8 0 01138 80z"
+          fill="#EBF5FF"
+          stroke="#1E3A5F"
+          strokeWidth="2.3"
+          strokeLinejoin="round"
+        />
+      </g>
+      {/* Cute Paws */}
+      <circle cx="70" cy="96" r="7.5" fill="#FFFFFF" stroke="#1E3A5F" strokeWidth="2.4" />
+      <circle cx="112" cy="94" r="7.5" fill="#FFFFFF" stroke="#1E3A5F" strokeWidth="2.4" />
+    </svg>
+  );
+}
