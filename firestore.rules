@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'admin@catatanku.id';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Profil pengguna: hanya pemilik atau Admin
+    match /users/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // Data keuangan pengguna (dompet, transaksi, anggaran, target, utang): hanya pemilik atau Admin
+    match /user_finance/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // Konfigurasi aplikasi (Maintenance, Pengumuman, QRIS, Turnstile, Notifikasi): publik baca, Admin tulis
+    match /system_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Statistik unduhan APK & QRIS: counter publik bisa ditambah, Admin kelola penuh
+    match /system_stats/{docId} {
+      allow read: if true;
+      allow create, update: if docId == 'downloads' || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Kotak Saran, Lapor Bug & Dukungan Matcha
+    match /user_feedback/{feedbackId} {
+      allow create: if request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 2000;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // Broadcast pengumuman dari Admin (dibaca di Kotak Notifikasi user)
+    match /admin_broadcasts/{broadcastId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Audit Log aktivitas Admin: khusus Admin
+    match /admin_audit_logs/{logId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
