@@ -67,9 +67,11 @@ import {
   fetchSystemControl,
   loadSystemControlLocal,
   logAdminAuditAction,
+  normalizeFeedbackMessages,
   replyToUserFeedback,
   saveSystemControlRemote,
   type AnnouncementTone,
+  type FeedbackChatMessage,
   type SystemControlConfig,
 } from '../lib/systemControl';
 import type { Budget, DebtItem, SavingsGoal, Transaction, Wallet } from '../types/finance';
@@ -108,6 +110,7 @@ interface AdminFeedbackItem {
   userEmail: string;
   category: 'saran' | 'bug' | 'pertanyaan' | 'dukungan';
   message: string;
+  messages: FeedbackChatMessage[];
   whatsapp?: string;
   amountLabel?: string;
   adminReply?: string;
@@ -115,6 +118,7 @@ interface AdminFeedbackItem {
   resolved: boolean;
   date: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 interface AdminAuditLogItem {
@@ -598,6 +602,13 @@ export function AdminPortal() {
                 data.category === 'dukungan'
                   ? data.category
                   : 'saran';
+              const messages = normalizeFeedbackMessages(data);
+              const lastTs = Math.max(
+                Number(data.updatedAt || 0),
+                Number(data.repliedAt || 0),
+                Number(data.createdAt || 0),
+                messages[messages.length - 1]?.createdAt || 0,
+              );
               return {
                 id: d.id,
                 userId: typeof data.userId === 'string' ? data.userId : null,
@@ -605,6 +616,7 @@ export function AdminPortal() {
                 userEmail: String(data.userEmail || '-'),
                 category: cat,
                 message: String(data.message || ''),
+                messages,
                 whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : '',
                 amountLabel: typeof data.amountLabel === 'string' ? data.amountLabel : '',
                 adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
@@ -612,9 +624,10 @@ export function AdminPortal() {
                 resolved: Boolean(data.resolved),
                 date: String(data.date || todayIso),
                 createdAt: Number(data.createdAt || 0),
+                updatedAt: lastTs,
               };
             })
-            .sort((a, b) => b.createdAt - a.createdAt)
+            .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt))
         : [];
 
       const nextBroadcasts: AdminBroadcastItem[] = broadcastSnap
@@ -2350,32 +2363,55 @@ export function AdminPortal() {
                             )}
                           </div>
                         )}
-                        <p className="text-xs text-slate-700 leading-relaxed">{f.message}</p>
-
-                        {f.adminReply && (
-                          <div className="mt-2 p-2.5 rounded-xl bg-white border border-[#B8E0F6] space-y-0.5">
-                            <p className="text-[10px] font-extrabold text-[#0369A1]">
-                              Balasan Admin (terkirim ke Kotak Notifikasi user)
-                              {f.repliedAt
-                                ? ` • ${new Date(f.repliedAt).toLocaleString('id-ID')}`
-                                : ''}
-                            </p>
-                            <p className="text-xs text-[#1E3A5F] leading-relaxed">{f.adminReply}</p>
-                          </div>
-                        )}
+                        {/* Riwayat Chat 2 Arah (User <-> Admin) */}
+                        <div className="mt-2 space-y-1.5 max-h-60 overflow-y-auto p-2.5 rounded-2xl bg-white/90 border border-sky-100">
+                          {(f.messages && f.messages.length > 0
+                            ? f.messages
+                            : [{ sender: 'user' as const, text: f.message, createdAt: f.createdAt }]
+                          ).map((msg, idx) => (
+                            <div
+                              key={`${f.id}-chat-${idx}`}
+                              className={`flex flex-col ${
+                                msg.sender === 'admin' ? 'items-end' : 'items-start'
+                              }`}
+                            >
+                              <div
+                                className={`max-w-[88%] px-3 py-2 rounded-2xl text-xs leading-relaxed ${
+                                  msg.sender === 'admin'
+                                    ? 'bg-[#EBF5FF] text-[#1E3A5F] border border-[#B8E0F6] rounded-br-sm'
+                                    : 'bg-slate-50 text-slate-700 border border-slate-200 rounded-bl-sm'
+                                }`}
+                              >
+                                <p className="text-[9.5px] font-extrabold text-slate-400 mb-0.5">
+                                  {msg.sender === 'admin' ? 'Admin' : f.userName}
+                                  {msg.createdAt
+                                    ? ` • ${new Date(msg.createdAt).toLocaleTimeString('id-ID', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`
+                                    : ''}
+                                </p>
+                                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
 
                         <div className="pt-1.5 flex flex-col sm:flex-row gap-1.5">
                           <input
                             type="text"
-                            placeholder={
-                              f.adminReply
-                                ? 'Ubah balasan untuk user ini...'
-                                : 'Tulis balasan Admin (muncul di Lonceng Notifikasi user)...'
-                            }
+                            placeholder="Tulis balasan chat ke user (muncul di Lonceng & notif HP)..."
                             value={replyDrafts[f.id] ?? ''}
                             onChange={(e) =>
                               setReplyDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))
                             }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const btn = e.currentTarget.nextElementSibling as HTMLButtonElement | null;
+                                btn?.click();
+                              }
+                            }}
                             className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-xs text-[#1E3A5F] focus:outline-none focus:border-pink-300"
                           />
                           <button
@@ -2389,7 +2425,11 @@ export function AdminPortal() {
                               }
                               setSendingReplyId(f.id);
                               try {
-                                const res = await replyToUserFeedback(f.id, draft);
+                                const currentThread =
+                                  f.messages && f.messages.length > 0
+                                    ? f.messages
+                                    : [{ sender: 'user' as const, text: f.message, createdAt: f.createdAt }];
+                                const res = await replyToUserFeedback(f.id, draft, currentThread);
                                 setFeedbacks((prev) =>
                                   prev.map((item) =>
                                     item.id === f.id
@@ -2397,6 +2437,8 @@ export function AdminPortal() {
                                           ...item,
                                           adminReply: res.adminReply,
                                           repliedAt: res.repliedAt,
+                                          updatedAt: res.repliedAt,
+                                          messages: res.messages,
                                           resolved: true,
                                         }
                                       : item,
@@ -2408,7 +2450,7 @@ export function AdminPortal() {
                                   `Membalas ${f.userName} (${f.category})`,
                                 );
                                 setSuccessMsg(
-                                  `Balasan terkirim! Akan langsung muncul di ikon Lonceng Notifikasi ${f.userName}.`,
+                                  `Balasan terkirim! Akan langsung muncul di Kotak Masuk & notif ${f.userName}.`,
                                 );
                               } catch {
                                 setErrorMsg('Gagal mengirim balasan ke Firestore.');

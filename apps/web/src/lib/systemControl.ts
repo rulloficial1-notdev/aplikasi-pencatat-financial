@@ -210,6 +210,45 @@ export async function logAdminAuditAction(action: string, detail: string): Promi
   }
 }
 
+export interface FeedbackChatMessage {
+  sender: 'user' | 'admin';
+  text: string;
+  createdAt: number;
+}
+
+export function normalizeFeedbackMessages(data: Record<string, unknown>): FeedbackChatMessage[] {
+  if (Array.isArray(data.messages) && data.messages.length > 0) {
+    return data.messages
+      .map((m) => {
+        const obj = m as Partial<FeedbackChatMessage>;
+        return {
+          sender: (obj.sender === 'admin' ? 'admin' : 'user') as 'user' | 'admin',
+          text: typeof obj.text === 'string' ? obj.text : '',
+          createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : 0,
+        };
+      })
+      .filter((m) => m.text.trim().length > 0);
+  }
+  const list: FeedbackChatMessage[] = [];
+  const baseMsg = typeof data.message === 'string' ? data.message.trim() : '';
+  if (baseMsg) {
+    list.push({
+      sender: 'user',
+      text: baseMsg,
+      createdAt: Number(data.createdAt || 0),
+    });
+  }
+  const reply = typeof data.adminReply === 'string' ? data.adminReply.trim() : '';
+  if (reply) {
+    list.push({
+      sender: 'admin',
+      text: reply,
+      createdAt: Number(data.repliedAt || data.createdAt || 0),
+    });
+  }
+  return list;
+}
+
 export async function submitUserFeedback(payload: {
   userId: string | null;
   userName: string;
@@ -219,12 +258,18 @@ export async function submitUserFeedback(payload: {
   whatsapp?: string;
   amountLabel?: string;
 }): Promise<void> {
+  const now = Date.now();
+  const cleanMsg = payload.message.trim();
   await addDoc(collection(db, 'user_feedback'), {
     ...payload,
+    message: cleanMsg,
     whatsapp: payload.whatsapp?.trim() || '',
     amountLabel: payload.amountLabel?.trim() || '',
+    messages: [{ sender: 'user', text: cleanMsg, createdAt: now }],
+    lastSender: 'user',
     resolved: false,
-    createdAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
     date: new Date().toISOString().slice(0, 10),
   });
 }
@@ -232,24 +277,55 @@ export async function submitUserFeedback(payload: {
 export async function replyToUserFeedback(
   feedbackId: string,
   replyText: string,
-): Promise<{ adminReply: string; repliedAt: number }> {
+  existingMessages: FeedbackChatMessage[] = [],
+): Promise<{ adminReply: string; repliedAt: number; messages: FeedbackChatMessage[] }> {
   const clean = replyText.trim();
   const repliedAt = Date.now();
+  const nextMessages: FeedbackChatMessage[] = [
+    ...existingMessages,
+    { sender: 'admin', text: clean, createdAt: repliedAt },
+  ];
   await updateDoc(doc(adminDb, 'user_feedback', feedbackId), {
     adminReply: clean,
     repliedAt,
+    updatedAt: repliedAt,
+    lastSender: 'admin',
+    messages: nextMessages,
     resolved: true,
   });
-  return { adminReply: clean, repliedAt };
+  return { adminReply: clean, repliedAt, messages: nextMessages };
+}
+
+export async function sendUserFollowUpReply(
+  feedbackId: string,
+  replyText: string,
+  existingMessages: FeedbackChatMessage[],
+): Promise<{ messages: FeedbackChatMessage[]; updatedAt: number }> {
+  const clean = replyText.trim();
+  const now = Date.now();
+  const nextMessages: FeedbackChatMessage[] = [
+    ...existingMessages,
+    { sender: 'user', text: clean, createdAt: now },
+  ];
+  await updateDoc(doc(db, 'user_feedback', feedbackId), {
+    messages: nextMessages,
+    lastSender: 'user',
+    resolved: false,
+    updatedAt: now,
+  });
+  return { messages: nextMessages, updatedAt: now };
 }
 
 export interface UserInboxItem {
   id: string;
+  feedbackId?: string;
   kind: 'admin_reply' | 'broadcast';
   category?: 'saran' | 'bug' | 'pertanyaan' | 'dukungan';
   title: string;
   body: string;
   originalMessage?: string;
+  messages?: FeedbackChatMessage[];
+  lastSender?: 'user' | 'admin';
   date: string;
   createdAt: number;
 }
@@ -355,27 +431,36 @@ export async function fetchUserInbox(
   if (feedbackSnap) {
     for (const d of feedbackSnap.docs) {
       const data = d.data() as Record<string, unknown>;
+      const messages = normalizeFeedbackMessages(data);
       const reply = typeof data.adminReply === 'string' ? data.adminReply.trim() : '';
-      if (!reply) continue;
+      if (!reply && messages.length === 0) continue;
       const cat =
         data.category === 'bug' || data.category === 'pertanyaan' || data.category === 'dukungan'
           ? data.category
           : 'saran';
       const titleMap: Record<typeof cat, string> = {
-        saran: 'Balasan Admin untuk Saranmu',
-        bug: 'Balasan Admin untuk Laporan Bug',
-        pertanyaan: 'Jawaban Admin untuk Pertanyaanmu',
-        dukungan: 'Ucapan Terima Kasih dari Admin',
+        saran: 'Obrolan Saran dengan Admin',
+        bug: 'Obrolan Laporan Bug',
+        pertanyaan: 'Obrolan Pertanyaan',
+        dukungan: 'Obrolan Dukungan Matcha',
       };
+      const lastAdminMsg = [...messages].reverse().find((m) => m.sender === 'admin');
+      const lastMsg = messages[messages.length - 1];
+      const lastSender = lastMsg?.sender || (reply ? 'admin' : 'user');
+      // createdAt untuk badge/notif memakai waktu balasan Admin terbaru (biar pesan user sendiri tidak memicu notif ke diri sendiri!)
+      const notifyTimestamp = lastAdminMsg?.createdAt || Number(data.repliedAt || 0);
       items.push({
         id: `reply-${d.id}`,
+        feedbackId: d.id,
         kind: 'admin_reply',
         category: cat,
         title: titleMap[cat],
-        body: reply,
+        body: lastAdminMsg?.text || reply || lastMsg?.text || '',
         originalMessage: typeof data.message === 'string' ? data.message : '',
+        messages,
+        lastSender,
         date: typeof data.date === 'string' ? data.date : '',
-        createdAt: Number(data.repliedAt || data.createdAt || 0),
+        createdAt: notifyTimestamp,
       });
     }
   }
@@ -399,7 +484,11 @@ export async function fetchUserInbox(
     }
   }
 
-  items.sort((a, b) => b.createdAt - a.createdAt);
+  const latestTs = (item: UserInboxItem) => {
+    const lastMsgTs = item.messages?.[item.messages.length - 1]?.createdAt || 0;
+    return Math.max(item.createdAt, lastMsgTs);
+  };
+  items.sort((a, b) => latestTs(b) - latestTs(a));
 
   try {
     const payload: CachedUserInbox = { fetchedAt: Date.now(), items };

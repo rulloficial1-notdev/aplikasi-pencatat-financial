@@ -8,6 +8,7 @@ import {
   MessageSquarePlus,
   Play,
   RefreshCw,
+  Send,
   SlidersHorizontal,
   Square,
   Volume2,
@@ -34,6 +35,7 @@ import {
   fetchUserInbox,
   loadUserInboxLocal,
   markInboxReadNow,
+  sendUserFollowUpReply,
   type UserInboxItem,
 } from '../lib/systemControl';
 import { CatAvatarSvg } from './PastelIllustrations';
@@ -64,6 +66,9 @@ export function NotificationSettingsModal({
   const [activeTab, setActiveTab] = useState<'inbox' | 'schedule'>('inbox');
   const [inboxItems, setInboxItems] = useState<UserInboxItem[]>(() => loadUserInboxLocal(userId));
   const [loadingInbox, setLoadingInbox] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const preview = buildNotificationContent('pagi', snapshot, prefs);
 
   const loadInbox = useCallback(
@@ -240,11 +245,19 @@ export function NotificationSettingsModal({
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-[45vh] overflow-y-auto pr-0.5">
-                {inboxItems.map((item) => (
+              <div className="space-y-2.5 max-h-[48vh] overflow-y-auto pr-0.5">
+                {replyError && (
+                  <p className="text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+                    {replyError}
+                  </p>
+                )}
+                {inboxItems.map((item) => {
+                  const thread = item.messages && item.messages.length > 0 ? item.messages : [];
+                  const canReply = item.kind === 'admin_reply' && Boolean(item.feedbackId && userId);
+                  return (
                   <div
                     key={item.id}
-                    className={`p-3.5 rounded-2xl border-2 space-y-1.5 ${
+                    className={`p-3.5 rounded-2xl border-2 space-y-2 ${
                       item.kind === 'admin_reply'
                         ? 'bg-[#FFF0F6] border-[#FFB7D5]'
                         : 'bg-[#F4FAFF] border-[#B8E0F6]'
@@ -269,18 +282,101 @@ export function NotificationSettingsModal({
                       </span>
                     </div>
 
-                    {item.originalMessage && (
-                      <div className="px-2.5 py-1.5 rounded-xl bg-white/80 border border-pink-100 text-[10.5px] text-slate-500">
-                        <span className="font-bold text-slate-600">Pesanmu: </span>
-                        {item.originalMessage}
+                    {item.kind === 'admin_reply' && thread.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {thread.map((msg, idx) => (
+                          <div
+                            key={`${item.id}-m-${idx}`}
+                            className={`flex flex-col ${
+                              msg.sender === 'user' ? 'items-end' : 'items-start'
+                            }`}
+                          >
+                            <div
+                              className={`max-w-[88%] px-3 py-2 rounded-2xl text-xs leading-relaxed ${
+                                msg.sender === 'user'
+                                  ? 'bg-[#EBF5FF] text-[#1E3A5F] border border-[#B8E0F6] rounded-br-sm'
+                                  : 'bg-white text-[#1E3A5F] border border-[#FFB7D5] rounded-bl-sm'
+                              }`}
+                            >
+                              <p className="text-[9.5px] font-extrabold mb-0.5 text-slate-400">
+                                {msg.sender === 'user' ? 'Kamu' : 'Admin Catatanku'}
+                                {msg.createdAt
+                                  ? ` • ${new Date(msg.createdAt).toLocaleTimeString('id-ID', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}`
+                                  : ''}
+                              </p>
+                              <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                            </div>
+                          </div>
+                        ))}
                       </div>
+                    ) : (
+                      <p className="text-xs text-[#1E3A5F] leading-relaxed font-medium">
+                        {item.body}
+                      </p>
                     )}
 
-                    <p className="text-xs text-[#1E3A5F] leading-relaxed font-medium">
-                      {item.body}
-                    </p>
+                    {canReply && item.feedbackId && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const fbId = item.feedbackId;
+                          if (!fbId) return;
+                          const draft = (replyDrafts[fbId] || '').trim();
+                          if (!draft) return;
+                          setReplyError(null);
+                          setSendingReplyId(fbId);
+                          try {
+                            const res = await sendUserFollowUpReply(fbId, draft, thread);
+                            setInboxItems((prev) =>
+                              prev.map((entry) =>
+                                entry.feedbackId === fbId
+                                  ? {
+                                      ...entry,
+                                      messages: res.messages,
+                                      lastSender: 'user',
+                                    }
+                                  : entry,
+                              ),
+                            );
+                            setReplyDrafts((prev) => ({ ...prev, [fbId]: '' }));
+                          } catch {
+                            setReplyError('Gagal mengirim balasan. Periksa koneksi internetmu ya.');
+                          } finally {
+                            setSendingReplyId(null);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 pt-1"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Balas ke Admin..."
+                          value={replyDrafts[item.feedbackId] ?? ''}
+                          onChange={(e) => {
+                            const fbId = item.feedbackId!;
+                            setReplyDrafts((prev) => ({ ...prev, [fbId]: e.target.value }));
+                          }}
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-[#FFB7D5] text-xs text-[#1E3A5F] focus:outline-none focus:border-[#1E3A5F]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            sendingReplyId === item.feedbackId ||
+                            !(replyDrafts[item.feedbackId] || '').trim()
+                          }
+                          aria-label="Kirim balasan ke Admin"
+                          className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-pink-300 hover:bg-pink-400 text-white text-[11px] font-extrabold border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] active:translate-y-0.5 disabled:opacity-50 shrink-0"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>{sendingReplyId === item.feedbackId ? '...' : 'Kirim'}</span>
+                        </button>
+                      </form>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
