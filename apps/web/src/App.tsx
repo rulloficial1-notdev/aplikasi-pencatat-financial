@@ -291,6 +291,23 @@ export function App() {
   const [isNewRegisteredUser, setIsNewRegisteredUser] = useState(false);
   const [hasUnderstoodTutorial, setHasUnderstoodTutorial] = useState(false);
   const [tourPreviewTxModal, setTourPreviewTxModal] = useState(false);
+  const [tourPreviewInitialBalance, setTourPreviewInitialBalance] = useState(false);
+
+  const handleToggleInitialBalanceForTour = useCallback((open: boolean) => {
+    if (open) {
+      setTourPreviewInitialBalance(true);
+      const draft: Record<string, string> = {};
+      for (const w of financeRef.current.wallets) {
+        const isTunai = w.name.toLowerCase().includes('tunai') || w.id === 'w-tunai';
+        draft[w.id] = w.balance > 0 ? formatNominalInput(String(w.balance)) : isTunai ? '100.000' : '';
+      }
+      setInitialBalanceDraft(draft);
+      setInitialBalanceOpen(true);
+    } else {
+      setTourPreviewInitialBalance(false);
+      setInitialBalanceOpen(false);
+    }
+  }, []);
 
   const handleToggleTxModalForTour = useCallback((open: boolean) => {
     if (open) {
@@ -1512,7 +1529,10 @@ export function App() {
                 </div>
               </div>
 
-              <div className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#FFB7D5]/80 shadow-sm space-y-4">
+              <div
+                data-tour="debts-section"
+                className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#FFB7D5]/80 shadow-sm space-y-4"
+              >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <h3 className="font-extrabold text-[#1E3A5F] text-lg">Utang & Piutang</h3>
@@ -2452,13 +2472,22 @@ export function App() {
       {/* Isi Saldo Awal Dompet Modal (compact & tidak menutupi header maupun navbar bawah) */}
       {initialBalanceOpen && !confirmAction && !errorNotif && (
         <div
-          onClick={() => setInitialBalanceOpen(false)}
-          className="fixed inset-x-0 md:left-60 top-16 bottom-[84px] md:bottom-0 z-40 bg-slate-900/35 flex items-center justify-center p-3 sm:p-4"
+          onClick={() => {
+            if (tourPreviewInitialBalance) return;
+            setInitialBalanceOpen(false);
+          }}
+          className={
+            tourPreviewInitialBalance
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-4 sm:px-4 overflow-hidden'
+              : 'fixed inset-x-0 md:left-60 top-16 bottom-[84px] md:bottom-0 z-40 bg-slate-900/35 flex items-center justify-center p-3 sm:p-4'
+          }
         >
           <form
+            data-tour="initial-balance-form"
             onClick={(e) => e.stopPropagation()}
             onSubmit={async (e) => {
               e.preventDefault();
+              if (tourPreviewInitialBalance) return;
               try {
                 const current = financeRef.current;
                 const nextWallets = current.wallets.map((w) => ({
@@ -2483,7 +2512,11 @@ export function App() {
                 );
               }
             }}
-            className="bg-white w-full max-w-sm max-h-full overflow-y-auto rounded-3xl p-4 sm:p-5 border-2 border-[#1E3A5F] shadow-2xl space-y-3 animate-[fadeInUp_0.25s_ease-out]"
+            className={`bg-white w-full max-w-sm overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] ${
+              tourPreviewInitialBalance
+                ? 'max-h-[50vh] p-3.5 sm:p-4 space-y-2'
+                : 'max-h-full p-4 sm:p-5 space-y-3'
+            }`}
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-sky-100">
               <div className="flex items-center gap-2.5">
@@ -2621,8 +2654,10 @@ export function App() {
           activeTab={tab}
           initialUnderstood={hasUnderstoodTutorial}
           onNavigateTab={navigateTabForTour}
+          onToggleInitialBalanceModal={handleToggleInitialBalanceForTour}
           onToggleTxModal={handleToggleTxModalForTour}
           onClose={(understood) => {
+            handleToggleInitialBalanceForTour(false);
             handleToggleTxModalForTour(false);
             saveTutorialUnderstood(understood);
             setTutorialOpen(false);

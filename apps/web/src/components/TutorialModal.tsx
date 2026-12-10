@@ -18,7 +18,6 @@ import {
   TrendingDown,
   TrendingUp,
   User as UserIcon,
-  Wallet as WalletIcon,
   X,
 } from 'lucide-react';
 import { CatAvatarSvg } from './PastelIllustrations';
@@ -29,6 +28,7 @@ interface TutorialModalProps {
   activeTab: TourTab;
   initialUnderstood?: boolean;
   onNavigateTab: (tab: TourTab) => void;
+  onToggleInitialBalanceModal?: (open: boolean) => void;
   onToggleTxModal?: (open: boolean) => void;
   onClose: (understood: boolean) => void;
 }
@@ -36,6 +36,7 @@ interface TutorialModalProps {
 interface TourStep {
   id:
     | 'initial-balance'
+    | 'how-to-initial-balance'
     | 'balance'
     | 'wallets'
     | 'quick-add'
@@ -44,6 +45,7 @@ interface TourStep {
     | 'budget'
     | 'reports'
     | 'goals'
+    | 'debts'
     | 'header-menu';
   tab: TourTab;
   selector: string;
@@ -57,7 +59,14 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'home',
     selector: '[data-tour="initial-balance-btn"]',
     title: 'Langkah Awal: Isi Saldo Awal Kamu',
-    desc: 'Punya uang Rp 100rb di dompet sekarang? Klik tombol ini dulu untuk mengisi saldo awal (BCA, GoPay, atau Tunai) agar Total Saldo tidak mulai dari Rp 0 dan tiap jajan terhitung akurat!',
+    desc: 'Punya uang Rp 100rb di dompet sekarang? Klik tombol ini dulu agar Total Saldo tidak mulai dari Rp 0 dan tiap jajan otomatis memotong uangmu dengan akurat.',
+  },
+  {
+    id: 'how-to-initial-balance',
+    tab: 'home',
+    selector: '[data-tour="initial-balance-form"]',
+    title: 'Cara Mengisi Saldo Awal Dompet',
+    desc: 'Begini form saat tombol Isi Saldo Awal ditekan! Ketik uangmu di BCA, GoPay, atau Tunai (bisa tap tombol cepat 50rb–500rb), cek Total Saldo Awal, lalu klik Simpan Saldo.',
   },
   {
     id: 'balance',
@@ -71,7 +80,7 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'wallets',
     selector: '[data-tour="wallets-section"]',
     title: 'Dompet Saya, Saldo Awal & Transfer',
-    desc: 'Klik "Sesuaikan" pada BCA, GoPay, atau Tunai untuk isi saldo awal agar tidak minus. Gunakan "Transfer" untuk pindah saldo, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
+    desc: 'Klik "Sesuaikan" pada BCA, GoPay, atau Tunai untuk ubah saldo kapan saja. Gunakan "Transfer" untuk pindah saldo antar dompet, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
   },
   {
     id: 'quick-add',
@@ -112,8 +121,15 @@ const TOUR_STEPS: TourStep[] = [
     id: 'goals',
     tab: 'goals',
     selector: '[data-tour="goals-section"]',
-    title: 'Target Tabungan & Utang/Piutang',
-    desc: 'Buat target nabung (liburan/wishlist) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan jatuh tempo & tanda Lunas.',
+    title: 'Target Tabungan & Setor Impian',
+    desc: 'Punya wishlist liburan, skincare, atau barang impian? Klik "+ Tambah Target", masukkan target danamu, lalu tekan "Setor" kapan saja untuk melihat progres nabungmu!',
+  },
+  {
+    id: 'debts',
+    tab: 'goals',
+    selector: '[data-tour="debts-section"]',
+    title: 'Catatan Utang & Piutang Teman',
+    desc: 'Utang = kamu yang pinjam uang ke orang lain. Piutang = orang lain yang pinjam uang ke kamu (harus kamu tagih). Klik "+ Catat Utang / Piutang", isi nama & jatuh tempo, lalu tap nominal jika sudah Lunas!',
   },
   {
     id: 'header-menu',
@@ -175,18 +191,31 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
       </div>
 
       {stepId === 'initial-balance' && (
-        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[9px] px-2 py-1 rounded-lg bg-[#FFF9E6] border border-amber-200">
-            <span className="font-extrabold text-[#1E3A5F]">Tunai</span>
-            <span className="font-extrabold text-[#1E3A5F] tabular-nums">Rp 100.000</span>
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[9.5px] font-extrabold text-[#1E3A5F] truncate">Isi Saldo Awal Kamu</p>
+            <p className="text-[8.5px] text-slate-500 truncate">Biar tidak mulai dari Rp 0</p>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[9px] px-2 py-1 rounded-lg bg-[#EBF5FF] border border-[#B8E0F6]">
-            <span className="font-bold text-[#0369A1]">Total Saldo Awal</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-[#1E3A5F] tabular-nums">Rp 100.000</span>
-              <span className="px-2 py-0.5 rounded-md bg-pink-300 text-white font-bold text-[8px]">
-                Simpan Saldo
-              </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[#1E3A5F] text-[8.5px] font-bold shrink-0">
+            <Plus className="w-2.5 h-2.5 text-[#DB2777]" /> Isi Saldo
+          </span>
+        </div>
+      )}
+
+      {stepId === 'how-to-initial-balance' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="grid grid-cols-3 gap-1 text-[8.5px]">
+            <div className="rounded-lg bg-[#EBF5FF] border border-[#B8E0F6] px-1.5 py-1">
+              <p className="font-bold text-[#0369A1]">1. Pilih Dompet</p>
+              <p className="text-[8px] text-slate-600">BCA / GoPay / Tunai</p>
+            </div>
+            <div className="rounded-lg bg-[#FFF9E6] border border-amber-200 px-1.5 py-1">
+              <p className="font-bold text-amber-900">2. Isi Nominal</p>
+              <p className="text-[8px] text-slate-600">Atau tap 100rb</p>
+            </div>
+            <div className="rounded-lg bg-pink-300 border border-pink-400 px-1.5 py-1 text-white">
+              <p className="font-bold">3. Simpan</p>
+              <p className="text-[8px] text-white/95">Saldo terisi!</p>
             </div>
           </div>
         </div>
@@ -345,11 +374,28 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
             <div className="h-full bg-sky-300 rounded-full w-3/5" />
           </div>
           <div className="flex items-center justify-between text-[8.5px]">
-            <span className="inline-flex items-center gap-1 text-pink-600 font-semibold">
-              <WalletIcon className="w-2.5 h-2.5" /> Piutang Dina: Rp 50rb
-            </span>
-            <span className="font-bold text-[#0369A1] bg-[#EBF5FF] px-1.5 py-0.5 rounded-full">
-              Tandai Lunas
+            <span className="text-slate-500 tabular-nums">Rp 600rb / Rp 1jt</span>
+            <span className="px-2 py-0.5 rounded-full bg-pink-300 text-white font-bold">Setor</span>
+          </div>
+        </div>
+      )}
+
+      {stepId === 'debts' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-1 text-[9px]">
+            <div className="min-w-0">
+              <p className="font-extrabold text-[#9D174D] truncate">Utang: Raka (Kita Pinjam)</p>
+              <p className="text-[8px] text-slate-500">Jatuh tempo: 20 Des</p>
+            </div>
+            <span className="font-extrabold text-[#BE185D] shrink-0 tabular-nums">Rp 50rb</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#EBF5FF] border border-[#B8E0F6] px-2 py-1 text-[9px]">
+            <div className="min-w-0">
+              <p className="font-extrabold text-[#0369A1] truncate">Piutang: Dina (Teman Pinjam)</p>
+              <p className="text-[8px] text-slate-500">Tap nominal saat dibayar</p>
+            </div>
+            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white border border-[#B8E0F6] font-extrabold text-[#0369A1] shrink-0">
+              <Check className="w-2.5 h-2.5" /> Lunas
             </span>
           </div>
         </div>
@@ -382,6 +428,7 @@ export function TutorialModal({
   activeTab,
   initialUnderstood = false,
   onNavigateTab,
+  onToggleInitialBalanceModal,
   onToggleTxModal,
   onClose,
 }: TutorialModalProps) {
@@ -414,7 +461,19 @@ export function TutorialModal({
     }
   }, [activeTab, current.tab, onNavigateTab]);
 
-  // Otomatis tekan/buka modal Catat Transaksi asli saat masuk Panduan 4 (Cara Mengisi Catatan)
+  // Otomatis tekan/buka modal Isi Saldo Awal asli saat masuk Panduan 2
+  useEffect(() => {
+    if (!onToggleInitialBalanceModal) return;
+    if (current.id === 'how-to-initial-balance') {
+      onToggleInitialBalanceModal(true);
+      return () => {
+        onToggleInitialBalanceModal(false);
+      };
+    }
+    onToggleInitialBalanceModal(false);
+  }, [current.id, onToggleInitialBalanceModal]);
+
+  // Otomatis tekan/buka modal Catat Transaksi asli saat masuk Panduan 6 (Cara Mengisi Catatan)
   useEffect(() => {
     if (!onToggleTxModal) return;
     if (current.id === 'how-to-record') {
@@ -486,7 +545,8 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.56 : 0.34;
+        const maxSpotlightRatio =
+          current.id === 'how-to-record' || current.id === 'how-to-initial-balance' ? 0.56 : 0.34;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
