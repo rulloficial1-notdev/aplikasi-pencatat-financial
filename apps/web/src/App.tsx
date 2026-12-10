@@ -931,15 +931,18 @@ export function App() {
   }
 
   if (systemControl.maintenanceEnabled) {
-    const isOldDefaultTitle = systemControl.maintenanceTitle === 'Sedang Pemeliharaan Sebentar';
-    const isOldDefaultMsg = systemControl.maintenanceMessage.startsWith(
-      'Catatanku ID sedang diperbarui agar makin cepat',
-    );
+    const isOldDefaultTitle =
+      systemControl.maintenanceTitle === 'Sedang Pemeliharaan Sebentar' ||
+      systemControl.maintenanceTitle === 'Bentar ya, lagi dirapiin dulu!';
+    const isOldDefaultMsg =
+      systemControl.maintenanceMessage.startsWith(
+        'Catatanku ID sedang diperbarui agar makin cepat',
+      ) || systemControl.maintenanceMessage.startsWith('Lagi beres-beres beberapa hal');
     const displayTitle = isOldDefaultTitle
-      ? 'Bentar ya, lagi dirapiin dulu!'
+      ? 'Tunggu sebentar ya, lagi dipoles biar makin gemes & ngebut!'
       : systemControl.maintenanceTitle;
     const displayMessage = isOldDefaultMsg
-      ? 'Lagi beres-beres beberapa hal biar nanti pas kamu nyatet makin enteng dan lancar. Santai aja, saldo sama catatanmu tetap aman kok.'
+      ? 'Kucing Catatanku lagi sibuk ngencengin baut server biar nanti pas kamu nyatet jajan makin sat-set tanpa lemot. Minum air putih dulu gih, bentar lagi balik kok!'
       : systemControl.maintenanceMessage;
 
     return (
@@ -952,9 +955,9 @@ export function App() {
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF9E6] border border-amber-300 text-[11px] font-extrabold text-amber-900">
               <Wrench className="w-3 h-3 text-[#DB2777]" />
-              Lagi Beberes Sebentar
+              Lagi Upgrade Sebentar
             </span>
-            <h1 className="text-xl font-extrabold text-[#1E3A5F] leading-snug">
+            <h1 className="text-lg font-extrabold text-[#1E3A5F] leading-snug">
               {displayTitle}
             </h1>
             <p className="text-xs text-slate-600 leading-relaxed px-1">
@@ -972,7 +975,7 @@ export function App() {
 
             <div className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6]/80 text-[11px] font-semibold text-[#1E3A5F]">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>Saldo &amp; semua catatanmu tetap aman, nggak ada yang hilang.</span>
+              <span>Tenang, saldo &amp; semua catatanmu 100% aman kok!</span>
             </div>
           </div>
 
@@ -987,7 +990,9 @@ export function App() {
                   const latest = await fetchSystemControl({ force: true });
                   setSystemControl(latest);
                   if (latest.maintenanceEnabled) {
-                    setMaintenanceRetryNote('Masih beberes sebentar ya, coba lagi beberapa saat lagi.');
+                    setMaintenanceRetryNote(
+                      'Masih dipanasin dikit lagi nih, coba klik lagi sebentar ya!',
+                    );
                   }
                 } finally {
                   setCheckingMaintenance(false);
@@ -996,7 +1001,7 @@ export function App() {
               className="w-full inline-flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-pink-300 hover:bg-pink-400 active:translate-y-0.5 text-white font-extrabold text-xs border-2 border-[#1E3A5F] shadow-[0_3px_0_#1E3A5F] transition disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checkingMaintenance ? 'animate-spin' : ''}`} />
-              {checkingMaintenance ? 'Lagi ngecek...' : 'Coba Buka Lagi'}
+              {checkingMaintenance ? 'Lagi ngecek...' : 'Coba Masuk Lagi'}
             </button>
 
             {maintenanceRetryNote && (
@@ -1007,7 +1012,7 @@ export function App() {
           </div>
 
           <p className="text-[10.5px] font-semibold text-slate-400 pt-1">
-            Catatanku <span className="text-pink-400 font-extrabold">ID</span> • Makasih udah sabar nunggu
+            Catatanku <span className="text-pink-400 font-extrabold">ID</span> • Semoga harimu menyenangkan!
           </p>
         </div>
       </div>
