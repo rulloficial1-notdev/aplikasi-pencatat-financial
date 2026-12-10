@@ -30,6 +30,7 @@ interface TutorialModalProps {
   onNavigateTab: (tab: TourTab) => void;
   onToggleInitialBalanceModal?: (open: boolean) => void;
   onToggleTxModal?: (open: boolean) => void;
+  onToggleDebtModal?: (open: boolean) => void;
   onClose: (understood: boolean) => void;
 }
 
@@ -46,6 +47,7 @@ interface TourStep {
     | 'reports'
     | 'goals'
     | 'debts'
+    | 'how-to-debt'
     | 'header-menu';
   tab: TourTab;
   selector: string;
@@ -129,7 +131,14 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'goals',
     selector: '[data-tour="debts-section"]',
     title: 'Catatan Utang & Piutang Teman',
-    desc: 'Utang = kamu yang pinjam uang ke orang lain. Piutang = orang lain yang pinjam uang ke kamu (harus kamu tagih). Klik "+ Catat Utang / Piutang", isi nama & jatuh tempo, lalu tap nominal jika sudah Lunas!',
+    desc: 'Utang = kamu yang pinjam uang ke orang lain. Piutang = orang lain yang pinjam uang ke kamu (harus kamu tagih). Klik "+ Catat Utang / Piutang" untuk mencatat, lalu tap nominal jika sudah Lunas!',
+  },
+  {
+    id: 'how-to-debt',
+    tab: 'goals',
+    selector: '[data-tour="debt-modal-form"]',
+    title: 'Cara Mengisi Catatan Utang / Piutang',
+    desc: 'Begini form saat "+ Catat Utang / Piutang" ditekan! Pilih Utang atau Piutang, isi nama teman & nominal, tentukan tanggal jatuh tempo, lalu klik Simpan Catatan.',
   },
   {
     id: 'header-menu',
@@ -401,6 +410,29 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
         </div>
       )}
 
+      {stepId === 'how-to-debt' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5 text-[9px]">
+            <div className="rounded-lg bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-1">
+              <span className="font-extrabold text-[#9D174D]">1. Pilih Utang / Piutang</span>
+              <p className="text-[8px] text-slate-600">Pinjam vs Dipinjam</p>
+            </div>
+            <div className="rounded-lg bg-[#EBF5FF] border border-[#B8E0F6] px-2 py-1">
+              <span className="font-extrabold text-[#0369A1]">2. Nama &amp; Nominal</span>
+              <p className="text-[8px] text-slate-600">Misal: Dina • Rp 50.000</p>
+            </div>
+            <div className="rounded-lg bg-[#FFF9E6] border border-amber-200 px-2 py-1">
+              <span className="font-extrabold text-amber-900">3. Jatuh Tempo</span>
+              <p className="text-[8px] text-slate-600">Pilih tanggal bayar</p>
+            </div>
+            <div className="rounded-lg bg-pink-300 border border-pink-400 px-2 py-1 text-white">
+              <span className="font-extrabold">4. Simpan Catatan</span>
+              <p className="text-[8px] text-white/95">Tap nominal saat Lunas!</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {stepId === 'header-menu' && (
         <div className="grid grid-cols-3 gap-1.5">
           <div className="rounded-xl bg-[#FFF9E6] border border-amber-200 p-1.5 text-center">
@@ -430,6 +462,7 @@ export function TutorialModal({
   onNavigateTab,
   onToggleInitialBalanceModal,
   onToggleTxModal,
+  onToggleDebtModal,
   onClose,
 }: TutorialModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
@@ -484,6 +517,18 @@ export function TutorialModal({
     }
     onToggleTxModal(false);
   }, [current.id, onToggleTxModal]);
+
+  // Otomatis tekan/buka modal Catat Utang/Piutang asli saat masuk Panduan 12
+  useEffect(() => {
+    if (!onToggleDebtModal) return;
+    if (current.id === 'how-to-debt') {
+      onToggleDebtModal(true);
+      return () => {
+        onToggleDebtModal(false);
+      };
+    }
+    onToggleDebtModal(false);
+  }, [current.id, onToggleDebtModal]);
 
   // Reset reading pause countdown whenever step changes or autoPlay starts
   useEffect(() => {
@@ -546,7 +591,11 @@ export function TutorialModal({
         }
         const pad = 6;
         const maxSpotlightRatio =
-          current.id === 'how-to-record' || current.id === 'how-to-initial-balance' ? 0.46 : 0.34;
+          current.id === 'how-to-record' ||
+          current.id === 'how-to-initial-balance' ||
+          current.id === 'how-to-debt'
+            ? 0.46
+            : 0.34;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),

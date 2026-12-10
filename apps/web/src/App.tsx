@@ -292,6 +292,24 @@ export function App() {
   const [hasUnderstoodTutorial, setHasUnderstoodTutorial] = useState(false);
   const [tourPreviewTxModal, setTourPreviewTxModal] = useState(false);
   const [tourPreviewInitialBalance, setTourPreviewInitialBalance] = useState(false);
+  const [tourPreviewDebtModal, setTourPreviewDebtModal] = useState(false);
+
+  const handleToggleDebtModalForTour = useCallback((open: boolean) => {
+    if (open) {
+      setTourPreviewDebtModal(true);
+      setDebtKind('receivable');
+      setDebtPerson('Dina');
+      setDebtAmount('50.000');
+      setDebtNote('Patungan makan siang');
+      setDebtModalOpen(true);
+    } else {
+      setTourPreviewDebtModal(false);
+      setDebtModalOpen(false);
+      setDebtPerson('');
+      setDebtAmount('');
+      setDebtNote('');
+    }
+  }, []);
 
   const handleToggleInitialBalanceForTour = useCallback((open: boolean) => {
     if (open) {
@@ -1813,13 +1831,22 @@ export function App() {
       {/* Catat Utang / Piutang Modal */}
       {debtModalOpen && !confirmAction && !errorNotif && (
         <div
-          onClick={() => setDebtModalOpen(false)}
-          className="fixed inset-0 z-40 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4"
+          onClick={() => {
+            if (tourPreviewDebtModal) return;
+            setDebtModalOpen(false);
+          }}
+          className={
+            tourPreviewDebtModal
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-[72px] px-3 sm:pt-[76px] sm:px-4 overflow-hidden'
+              : 'fixed inset-0 z-40 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4'
+          }
         >
           <form
+            data-tour="debt-modal-form"
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
+              if (tourPreviewDebtModal) return;
               const amt = parseNominal(debtAmount);
               if (!debtPerson.trim() || !amt || amt <= 0) {
                 setErrorNotif('Masukkan nama pihak dan nominal yang valid ya!');
@@ -1858,7 +1885,11 @@ export function App() {
                 },
               });
             }}
-            className="relative bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-4 sm:p-6 shadow-xl border-2 border-[#FFB7D5] space-y-3.5 animate-[fadeInUp_0.25s_ease-out]"
+            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#FFB7D5] animate-[fadeInUp_0.25s_ease-out] ${
+              tourPreviewDebtModal
+                ? 'max-h-[42vh] p-3.5 sm:p-5 space-y-2'
+                : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
+            }`}
           >
             {/* Safe Corner Cloud & Heart Accents */}
             <svg className="absolute -top-2 right-12 w-16 opacity-60 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
@@ -2656,9 +2687,11 @@ export function App() {
           onNavigateTab={navigateTabForTour}
           onToggleInitialBalanceModal={handleToggleInitialBalanceForTour}
           onToggleTxModal={handleToggleTxModalForTour}
+          onToggleDebtModal={handleToggleDebtModalForTour}
           onClose={(understood) => {
             handleToggleInitialBalanceForTour(false);
             handleToggleTxModalForTour(false);
+            handleToggleDebtModalForTour(false);
             saveTutorialUnderstood(understood);
             setTutorialOpen(false);
             setTab('home');
