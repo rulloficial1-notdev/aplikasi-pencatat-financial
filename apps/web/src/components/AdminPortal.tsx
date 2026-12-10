@@ -1055,7 +1055,7 @@ export function AdminPortal() {
       </div>
 
       {/* User Inspector Modal */}
-      {inspectedUser && (
+      {inspectedUser && !confirmState && !errorMsg && (
         <div
           onClick={() => setInspectedUser(null)}
           className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"

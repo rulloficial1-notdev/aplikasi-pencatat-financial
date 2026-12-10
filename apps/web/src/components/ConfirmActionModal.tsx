@@ -18,7 +18,7 @@ export function ConfirmActionModal({
   return (
     <div
       onClick={onCancel}
-      className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-slate-900/35 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

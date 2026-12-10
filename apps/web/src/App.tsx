@@ -551,57 +551,86 @@ export function App() {
     }
   }
 
+  function closeAllFormModals() {
+    setModalOpen(false);
+    setGoalModalOpen(false);
+    setDebtModalOpen(false);
+    setAddWalletOpen(false);
+    setProfileModalOpen(false);
+    setNotifModalOpen(false);
+    setLogoutModalOpen(false);
+  }
+
   function handleRequestPushNotification() {
+    closeAllFormModals();
     setNotifModalOpen(true);
   }
 
   async function handleEnablePush() {
-    saveNotificationPreferences(notifPrefs);
-    const res = await requestNotificationPermission();
-    await scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, true);
-    if (res.granted && res.token) {
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
-      await apiClient
-        .registerFcmToken({
-          token: res.token,
-          timezone,
-          reminderTime: notifPrefs.morningTime,
-          userName: financialSnapshot.userName,
-        })
-        .catch(() => {});
-    }
+    const activePrefs = notifPrefs;
+    saveNotificationPreferences(activePrefs);
+    // Tutup modal pengaturan segera agar tidak bertumpuk dengan popup hasil/error
     setNotifModalOpen(false);
-    if (res.granted) {
-      setSaveNotif('Pengaturan notifikasi pagi, siang, sore & suara aktif!');
-    } else if (res.error) {
-      setErrorNotif(res.error);
+
+    const permRes = await requestNotificationPermission({ skipPushRegistration: true });
+    if (!permRes.granted) {
+      setErrorNotif(permRes.error || 'Izin notifikasi belum aktif.');
+      return;
     }
+
+    const scheduled = await scheduleDailyLocalNotifications(financialSnapshot, activePrefs, false);
+    if (scheduled || !('Notification' in window)) {
+      setSaveNotif('Pengaturan notifikasi pagi, siang, sore & suara aktif!');
+    } else {
+      setSaveNotif('Pengaturan notifikasi & suara berhasil disimpan!');
+    }
+
+    // Daftarkan token push FCM di latar belakang tanpa memblokir UI
+    requestNotificationPermission({ skipPushRegistration: false })
+      .then((pushRes) => {
+        if (pushRes.granted && pushRes.token) {
+          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+          return apiClient
+            .registerFcmToken({
+              token: pushRes.token,
+              timezone,
+              reminderTime: activePrefs.morningTime,
+              userName: financialSnapshot.userName,
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 
   function handleRequestTestNotification() {
-    const content = buildNotificationContent('tes', financialSnapshot, notifPrefs);
+    const activePrefs = notifPrefs;
+    saveNotificationPreferences(activePrefs);
+    // Tutup modal pengaturan notifikasi dulu supaya tidak bertumpuk dengan popup konfirmasi
+    setNotifModalOpen(false);
+    const content = buildNotificationContent('tes', financialSnapshot, activePrefs);
     setConfirmAction({
       title: 'Kirim Tes Notif Sekarang?',
       description: content.largeBody,
       confirmLabel: 'Setujui',
       onConfirm: async () => {
         setConfirmAction(null);
-        const res = await requestNotificationPermission();
+        const res = await requestNotificationPermission({ skipPushRegistration: true });
         if (res.granted) {
           const sent = await sendTestNotification(content.title, content.body, {
             largeBody: content.largeBody,
             summaryText: content.summaryText,
             speechText: content.speechText,
-            prefs: notifPrefs,
+            prefs: activePrefs,
           });
           if (sent) {
             setSaveNotif(
-              notifPrefs.soundMode === 'tts'
+              activePrefs.soundMode === 'tts'
                 ? 'Tes notifikasi dikirim dengan suara bacaan (TTS)!'
                 : 'Tes notifikasi berhasil dikirim!',
             );
           } else {
-            setErrorNotif('Gagal mengirim tes notifikasi.');
+            setErrorNotif('Gagal mengirim tes notifikasi. Coba aktifkan izin notifikasi di pengaturan HP.');
           }
         } else {
           setErrorNotif(res.error || 'Izin notifikasi belum aktif.');
@@ -1567,39 +1596,8 @@ export function App() {
         </button>
       </nav>
 
-      {/* Reusable Cute Confirm Action Modal */}
-      {confirmAction && (
-        <ConfirmActionModal
-          title={confirmAction.title}
-          description={confirmAction.description}
-          confirmLabel={confirmAction.confirmLabel}
-          onConfirm={confirmAction.onConfirm}
-          onCancel={() => setConfirmAction(null)}
-        />
-      )}
-
-      {/* Kawaii Success / Undo Popup */}
-      {(saveNotif || undoTx) && (
-        <SuccessPopup
-          message={undoTx ? `"${undoTx.title}" dihapus` : saveNotif || ''}
-          onUndo={undoTx ? handleUndoDelete : undefined}
-          onClose={() => {
-            setSaveNotif(null);
-            setUndoTx(null);
-          }}
-        />
-      )}
-
-      {/* Kawaii Error Popup Modal */}
-      {errorNotif && (
-        <ErrorPopupModal
-          message={errorNotif}
-          onClose={() => setErrorNotif(null)}
-        />
-      )}
-
       {/* Tambah Target Tabungan Modal */}
-      {goalModalOpen && (
+      {goalModalOpen && !confirmAction && !errorNotif && (
         <div
           onClick={() => setGoalModalOpen(false)}
           className="fixed inset-0 z-40 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4"
@@ -1614,6 +1612,7 @@ export function App() {
                 setErrorNotif('Masukkan nama target dan nominal target yang valid ya!');
                 return;
               }
+              setGoalModalOpen(false);
               setConfirmAction({
                 title: `Simpan target "${newGoalName.trim()}"?`,
                 description: `Target dana: ${formatRupiah(target)}`,
@@ -1635,7 +1634,6 @@ export function App() {
                     setNewGoalName('');
                     setNewGoalTarget('');
                     setNewGoalCurrent('0');
-                    setGoalModalOpen(false);
                     setSaveNotif('Target tabungan berhasil disimpan!');
                   } catch (err: unknown) {
                     setErrorNotif(
@@ -1721,7 +1719,7 @@ export function App() {
       )}
 
       {/* Catat Utang / Piutang Modal */}
-      {debtModalOpen && (
+      {debtModalOpen && !confirmAction && !errorNotif && (
         <div
           onClick={() => setDebtModalOpen(false)}
           className="fixed inset-0 z-40 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4"
@@ -1735,6 +1733,7 @@ export function App() {
                 setErrorNotif('Masukkan nama pihak dan nominal yang valid ya!');
                 return;
               }
+              setDebtModalOpen(false);
               setConfirmAction({
                 title: `Simpan catatan ${debtKind === 'debt' ? 'Utang' : 'Piutang'}?`,
                 description: `${debtPerson.trim()} — ${formatRupiah(amt)}`,
@@ -1758,7 +1757,6 @@ export function App() {
                     setDebtPerson('');
                     setDebtAmount('');
                     setDebtNote('');
-                    setDebtModalOpen(false);
                     setSaveNotif('Catatan utang/piutang berhasil disimpan!');
                   } catch (err: unknown) {
                     setErrorNotif(
@@ -1911,9 +1909,13 @@ export function App() {
       )}
 
       {/* Add Wallet Modal */}
-      {addWalletOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+      {addWalletOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setAddWalletOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={async (e) => {
               e.preventDefault();
               const bal = parseInt(newWalletBalance || '0', 10);
@@ -1981,7 +1983,7 @@ export function App() {
       )}
 
       {/* Account & Settings Popup Modal */}
-      {profileModalOpen && (
+      {profileModalOpen && !confirmAction && !errorNotif && (
         <div
           onClick={() => setProfileModalOpen(false)}
           className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
@@ -1997,7 +1999,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.3</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.4</p>
                 </div>
               </div>
               <button
@@ -2112,7 +2114,7 @@ export function App() {
       )}
 
       {/* Cute Notification Popup Modal */}
-      {notifModalOpen && (
+      {notifModalOpen && !confirmAction && !errorNotif && (
         <NotificationSettingsModal
           prefs={notifPrefs}
           snapshot={financialSnapshot}
@@ -2124,9 +2126,15 @@ export function App() {
       )}
 
       {/* Cute Cloud & Cat Logout Confirmation Modal */}
-      {logoutModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4">
-          <div className="relative bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-sky-100 shadow-xl text-center animate-[fadeInUp_0.25s_ease-out] overflow-hidden">
+      {logoutModalOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setLogoutModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-sky-100 shadow-xl text-center animate-[fadeInUp_0.25s_ease-out] overflow-hidden"
+          >
             {/* Cute Pastel Clouds */}
             <svg className="absolute -top-2 -left-3 w-20 opacity-80 pointer-events-none" viewBox="0 0 140 80">
               <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#E0F2FE" stroke="#7DD3FC" strokeWidth="3" strokeLinejoin="round" />
@@ -2170,9 +2178,16 @@ export function App() {
       )}
 
       {/* Add Transaction Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      {modalOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => {
+            setEditingTxId(null);
+            setModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitModal}
             className="relative bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-4 sm:p-6 shadow-xl border-2 border-[#B8E0F6] space-y-3.5 animate-[fadeInUp_0.25s_ease-out]"
           >
@@ -2388,6 +2403,37 @@ export function App() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* Reusable Cute Confirm Action Modal (selalu tampil sendiri, tanpa tumpuk) */}
+      {confirmAction && (
+        <ConfirmActionModal
+          title={confirmAction.title}
+          description={confirmAction.description}
+          confirmLabel={confirmAction.confirmLabel}
+          onConfirm={confirmAction.onConfirm}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
+
+      {/* Kawaii Error Popup Modal (selalu di atas tanpa tumpuk) */}
+      {errorNotif && (
+        <ErrorPopupModal
+          message={errorNotif}
+          onClose={() => setErrorNotif(null)}
+        />
+      )}
+
+      {/* Kawaii Success / Undo Toast */}
+      {(saveNotif || undoTx) && (
+        <SuccessPopup
+          message={undoTx ? `"${undoTx.title}" dihapus` : saveNotif || ''}
+          onUndo={undoTx ? handleUndoDelete : undefined}
+          onClose={() => {
+            setSaveNotif(null);
+            setUndoTx(null);
+          }}
+        />
       )}
     </div>
   );

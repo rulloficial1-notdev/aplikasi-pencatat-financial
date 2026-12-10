@@ -70,9 +70,33 @@ export function NotificationSettingsModal({
     await stopNotificationSpeech();
   };
 
+  const handleCloseCleanly = () => {
+    stopCustomAudioPlayback();
+    void stopNotificationSpeech();
+    onClose();
+  };
+
+  const handleTestClick = () => {
+    stopCustomAudioPlayback();
+    void stopNotificationSpeech();
+    onSendTestNotification();
+  };
+
+  const handleSaveClick = () => {
+    stopCustomAudioPlayback();
+    void stopNotificationSpeech();
+    onSaveAndActivate();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-[#1E3A5F]/40 flex items-center justify-center p-3">
-      <div className="relative bg-white w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_6px_0_#1E3A5F] text-left">
+    <div
+      onClick={handleCloseCleanly}
+      className="fixed inset-0 z-50 bg-[#1E3A5F]/40 flex items-center justify-center p-3"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative bg-white w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_6px_0_#1E3A5F] text-left"
+      >
         <svg className="absolute -top-2 -left-3 w-20 opacity-80 pointer-events-none" viewBox="0 0 140 80">
           <path
             d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z"
@@ -369,7 +393,7 @@ export function NotificationSettingsModal({
         {/* Tombol Tes & Simpan */}
         <button
           type="button"
-          onClick={onSendTestNotification}
+          onClick={handleTestClick}
           className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-[#FFF9E6] hover:bg-[#B8E0F6]/40 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_3px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none font-extrabold text-xs transition"
         >
           <Bell className="w-4 h-4" />
@@ -379,14 +403,14 @@ export function NotificationSettingsModal({
         <div className="grid grid-cols-2 gap-2.5 mt-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseCleanly}
             className="py-2.5 rounded-2xl bg-white text-[#1E3A5F] font-bold text-xs border-2 border-[#1E3A5F]"
           >
             Tutup
           </button>
           <button
             type="button"
-            onClick={onSaveAndActivate}
+            onClick={handleSaveClick}
             className="py-2.5 rounded-2xl bg-[#FFB7D5] text-[#1E3A5F] font-extrabold text-xs border-2 border-[#1E3A5F] shadow-[0_3px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none transition"
           >
             Simpan & Aktifkan

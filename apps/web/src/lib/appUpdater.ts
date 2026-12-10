@@ -10,15 +10,15 @@ import {
 } from './notifications';
 import { CatatankuExport } from './catatankuExportPlugin';
 
-export const CURRENT_APP_VERSION_NAME = '2.0.3';
-export const CURRENT_APP_VERSION_CODE = 5;
+export const CURRENT_APP_VERSION_NAME = '2.0.4';
+export const CURRENT_APP_VERSION_CODE = 6;
 export const UPDATE_PROGRESS_NOTIF_ID = 950;
 
 const SKIPPED_VERSION_STORAGE_KEY = 'catatku_skipped_update_version_code_v1';
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
 const DEFAULT_APK_FALLBACK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.3/catatanku-id-v2.0.3.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.4/catatanku-id-v2.0.4.apk';
 
 export interface AppVersionInfo {
   versionName: string;

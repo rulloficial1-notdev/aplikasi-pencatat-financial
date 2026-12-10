@@ -131,7 +131,7 @@ export function UpdateCheckerModal() {
   const isError = downloadState.status === 'error' || downloadState.status === 'cancelled';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E3A5F]/55 backdrop-blur-[2px] px-4">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#1E3A5F]/55 backdrop-blur-[2px] px-4">
       <div className="relative w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] bg-white p-5 shadow-[0_6px_0_#1E3A5F]">
         {/* Header (tanpa tombol tutup karena pembaruan wajib) */}
         <div className="flex items-start gap-2.5">

@@ -98,6 +98,7 @@ let lastSpokenSignature = '';
 let lastSpokenAt = 0;
 let lastDeliveredSignature = '';
 let lastDeliveredAt = 0;
+let lastTestNotifSentAt = 0;
 let isSendingTestNotif = false;
 
 export function isNativeCapacitor(): boolean {
@@ -282,6 +283,7 @@ async function playConfiguredNotificationAudio(
   speechText: string,
   prefs: NotificationPreferences,
   slot: AdminTemplateSlot = 'broadcast',
+  options?: { skipBundledNativeSound?: boolean },
 ): Promise<void> {
   try {
     const adminCfg = loadAdminNotificationConfigLocal();
@@ -289,6 +291,11 @@ async function playConfiguredNotificationAudio(
       prefs.soundMode === 'custom_audio' || adminCfg.activeSoundMode === 'custom_audio';
     if (shouldPlayCustom) {
       const slotAudio = getAudioForSlot(adminCfg, slot);
+      // On native Android, CHANNEL_CUSTOM_AUDIO already plays bundled sound_notifikasi.mp3,
+      // so only play via Web Audio when an explicit custom admin audio clip exists (or on web).
+      if (options?.skipBundledNativeSound && !slotAudio?.dataUrl) {
+        return;
+      }
       const src = slotAudio?.dataUrl || BUNDLED_CUSTOM_SOUND_URL;
       const rate = slotAudio?.playbackRate ?? 1.0;
       const played = await playAudioDataUrl(src, prefs.ttsVolume, rate);
@@ -311,8 +318,10 @@ export async function ensureAndroidChannels(): Promise<void> {
   if (!isNativeCapacitor()) return;
 
   // Prefer native Android channel creation so TTS channel uses setSound(null, null) cleanly
+  // and CHANNEL_CUSTOM_AUDIO binds res/raw/sound_notifikasi.mp3 without being overwritten.
   try {
-    await CatatankuTts.ensureNotificationChannels();
+    const res = await CatatankuTts.ensureNotificationChannels();
+    if (res?.ok) return;
   } catch {
     // Fall back to Capacitor plugin channel creation below
   }
@@ -608,9 +617,10 @@ export async function sendTestNotification(
       // Cancel previous test notification ID so repeated taps never stack/overlap
       await LocalNotifications.cancel({ notifications: [{ id: TEST_NOTIF_ID }] }).catch(() => {});
 
-      const signature = `${title}|${body}`;
+      const signature = `${title}|${largeBody}`;
       lastDeliveredSignature = signature;
       lastDeliveredAt = Date.now();
+      lastTestNotifSentAt = Date.now();
 
       const notif: LocalNotificationSchema = {
         id: TEST_NOTIF_ID,
@@ -626,7 +636,7 @@ export async function sendTestNotification(
           speechText,
           soundMode: prefs.soundMode,
         },
-        schedule: { at: new Date(Date.now() + 300) },
+        schedule: { at: new Date(Date.now() + 1000), allowWhileIdle: true },
       };
       if (prefs.soundMode === 'custom_audio') {
         notif.sound = 'sound_notifikasi.mp3';
@@ -645,14 +655,19 @@ export async function sendTestNotification(
     }
 
     let shownWebNotif = false;
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(title, {
-        body: largeBody,
-        icon: '/app-icon.svg',
-        tag: 'catatanku-test-notif',
-        silent: useSilentChannel || prefs.soundMode === 'custom_audio',
-      });
-      shownWebNotif = true;
+    if ('Notification' in window) {
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+      if (Notification.permission === 'granted') {
+        new Notification(title, {
+          body: largeBody,
+          icon: '/app-icon.svg',
+          tag: 'catatanku-test-notif',
+          silent: useSilentChannel || prefs.soundMode === 'custom_audio',
+        });
+        shownWebNotif = true;
+      }
     }
 
     if (shouldPlayForegroundAudio) {
@@ -672,23 +687,42 @@ export async function sendTestNotification(
 function registerNativePushToken(): Promise<string | null> {
   return new Promise((resolve) => {
     let settled = false;
+    let regHandle: { remove: () => Promise<void> } | null = null;
+    let errHandle: { remove: () => Promise<void> } | null = null;
+
+    const cleanup = () => {
+      regHandle?.remove().catch(() => {});
+      errHandle?.remove().catch(() => {});
+      regHandle = null;
+      errHandle = null;
+    };
+
     const finish = (token: string | null) => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(token);
     };
 
-    const timer = setTimeout(() => finish(null), 8000);
+    const timer = setTimeout(() => finish(null), 2500);
 
     PushNotifications.addListener('registration', (token) => {
       clearTimeout(timer);
       finish(token.value || null);
-    }).catch(() => {});
+    })
+      .then((h) => {
+        regHandle = h;
+      })
+      .catch(() => {});
 
     PushNotifications.addListener('registrationError', () => {
       clearTimeout(timer);
       finish(null);
-    }).catch(() => {});
+    })
+      .then((h) => {
+        errHandle = h;
+      })
+      .catch(() => {});
 
     PushNotifications.register().catch(() => {
       clearTimeout(timer);
@@ -697,24 +731,35 @@ function registerNativePushToken(): Promise<string | null> {
   });
 }
 
-export async function requestNotificationPermission(): Promise<{
+export async function requestNotificationPermission(options?: {
+  skipPushRegistration?: boolean;
+}): Promise<{
   granted: boolean;
   token: string | null;
   error?: string;
 }> {
   if (isNativeCapacitor()) {
     await ensureAndroidChannels();
+    const localPerm = await LocalNotifications.requestPermissions().catch(() => ({
+      display: 'denied' as const,
+    }));
+
+    if (options?.skipPushRegistration) {
+      if (localPerm.display !== 'granted') {
+        return {
+          granted: false,
+          token: null,
+          error: 'Izin notifikasi belum diaktifkan. Aktifkan izin Notifikasi di Pengaturan Aplikasi Android.',
+        };
+      }
+      return { granted: true, token: null };
+    }
+
     const pushPerm = await PushNotifications.requestPermissions().catch(() => ({
       receive: 'denied' as const,
     }));
-    const localPerm =
-      pushPerm.receive === 'granted'
-        ? { display: 'granted' as const }
-        : await LocalNotifications.requestPermissions().catch(() => ({
-            display: 'denied' as const,
-          }));
 
-    const granted = pushPerm.receive === 'granted' || localPerm.display === 'granted';
+    const granted = localPerm.display === 'granted' || pushPerm.receive === 'granted';
     if (!granted) {
       return {
         granted: false,
@@ -770,7 +815,9 @@ export async function listenForegroundMessages(
 
     const prefs = getPrefs();
     const textToRead = speechOverride || `${title}. ${body}`;
-    void playConfiguredNotificationAudio(textToRead, prefs, slot);
+    void playConfiguredNotificationAudio(textToRead, prefs, slot, {
+      skipBundledNativeSound: isNativeCapacitor(),
+    });
   };
 
   if (isNativeCapacitor()) {
@@ -781,6 +828,10 @@ export async function listenForegroundMessages(
     }).catch(() => null);
 
     const localHandle = await LocalNotifications.addListener('localNotificationReceived', (notification) => {
+      // Skip duplicate foreground toast/audio right after sendTestNotification()
+      if (notification.id === TEST_NOTIF_ID && Date.now() - lastTestNotifSentAt < 6000) {
+        return;
+      }
       const title = notification.title || 'Catatanku ID';
       const body = notification.largeBody || notification.body || 'Pengingat harian mencatat keuangan!';
       const extraSpeech =

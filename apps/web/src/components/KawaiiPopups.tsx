@@ -62,7 +62,7 @@ export function SuccessPopup({ message, onUndo, onClose }: SuccessPopupProps) {
         opacity: closing ? 0 : 1,
         transform: closing ? 'translateY(-14px)' : 'translateY(0)',
       }}
-      className="fixed top-3 inset-x-3 sm:top-5 max-w-md mx-auto z-50 rounded-3xl bg-white shadow-lg border-2 border-[#B8E0F6] overflow-hidden animate-[fadeInUp_0.25s_ease-out]"
+      className="fixed top-3 inset-x-3 sm:top-5 max-w-md mx-auto z-[80] rounded-3xl bg-white shadow-lg border-2 border-[#B8E0F6] overflow-hidden animate-[fadeInUp_0.25s_ease-out]"
     >
       <div className="flex items-center justify-between gap-2.5 px-4 py-3">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -119,7 +119,7 @@ export function ErrorPopupModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-slate-900/35 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
