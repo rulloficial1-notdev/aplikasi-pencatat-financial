@@ -594,7 +594,7 @@ export function TutorialModal({
           current.id === 'how-to-record' ||
           current.id === 'how-to-initial-balance' ||
           current.id === 'how-to-debt'
-            ? 0.46
+            ? 0.55
             : 0.34;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({

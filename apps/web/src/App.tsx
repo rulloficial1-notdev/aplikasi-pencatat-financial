@@ -1928,7 +1928,7 @@ export function App() {
             }}
             className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#FFB7D5] animate-[fadeInUp_0.25s_ease-out] ${
               tourPreviewDebtModal
-                ? 'max-h-[42vh] p-3.5 sm:p-5 space-y-2'
+                ? 'max-h-[50vh] p-3 sm:p-4 space-y-2'
                 : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
             }`}
           >
@@ -2586,7 +2586,7 @@ export function App() {
             }}
             className={`bg-white w-full max-w-sm overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] ${
               tourPreviewInitialBalance
-                ? 'max-h-[42vh] p-3.5 sm:p-4 space-y-2'
+                ? 'max-h-[52vh] p-3 sm:p-4 space-y-2'
                 : 'max-h-full p-4 sm:p-5 space-y-3'
             }`}
           >
@@ -2612,9 +2612,11 @@ export function App() {
               </button>
             </div>
 
-            <p className="text-[11.5px] text-slate-600 leading-relaxed">
-              Isi uang yang sedang kamu pegang sekarang (misal Tunai <span className="font-bold text-[#1E3A5F]">Rp 100.000</span>) agar pengeluaran &amp; pemasukan langsung terhitung akurat dari saldo awalmu.
-            </p>
+            {!tourPreviewInitialBalance && (
+              <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                Isi uang yang sedang kamu pegang sekarang (misal Tunai <span className="font-bold text-[#1E3A5F]">Rp 100.000</span>) agar pengeluaran &amp; pemasukan langsung terhitung akurat dari saldo awalmu.
+              </p>
+            )}
 
             <div className="space-y-2">
               {wallets.map((w) => {
@@ -2827,7 +2829,7 @@ export function App() {
             onSubmit={handleSubmitModal}
             className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#B8E0F6] animate-[fadeInUp_0.25s_ease-out] ${
               tourPreviewTxModal
-                ? 'max-h-[42vh] p-3.5 sm:p-5 space-y-2'
+                ? 'max-h-[50vh] p-3 sm:p-4 space-y-2'
                 : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
             }`}
           >
