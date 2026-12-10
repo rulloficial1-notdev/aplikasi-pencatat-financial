@@ -1283,7 +1283,7 @@ export function App() {
                           {systemControl.donationTitle || 'Traktir Es Matcha Developer'}
                         </p>
                         <p className="text-[11px] text-slate-600 leading-snug mt-0.5 truncate">
-                          100% gratis tanpa iklan • Dukung via QRIS
+                          Gratis tanpa iklan • Dukung QRIS
                         </p>
                       </div>
                     </div>
@@ -2599,6 +2599,10 @@ export function App() {
           <DonationQrisModal
             config={systemControl}
             milestoneMode={donationMilestoneMode}
+            userId={user?.uid ?? null}
+            defaultName={profileName || user?.displayName || ''}
+            defaultEmail={user?.email || '-'}
+            defaultWhatsapp={profilePhone || ''}
             onClose={() => setDonationModalOpen(false)}
             onDownloaded={(msg) => setSaveNotif(msg)}
           />

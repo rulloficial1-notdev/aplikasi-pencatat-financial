@@ -105,8 +105,10 @@ interface AdminFeedbackItem {
   userId: string | null;
   userName: string;
   userEmail: string;
-  category: 'saran' | 'bug' | 'pertanyaan';
+  category: 'saran' | 'bug' | 'pertanyaan' | 'dukungan';
   message: string;
+  whatsapp?: string;
+  amountLabel?: string;
   resolved: boolean;
   date: string;
   createdAt: number;
@@ -425,7 +427,7 @@ export function AdminPortal() {
   const [sysSearch, setSysSearch] = useState('');
 
   // Feedback filter
-  const [feedbackFilter, setFeedbackFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [feedbackFilter, setFeedbackFilter] = useState<'all' | 'dukungan' | 'open' | 'resolved'>('all');
 
   // Notifications & Broadcast
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
@@ -558,7 +560,11 @@ export function AdminPortal() {
         ? feedbackSnap.docs.map((d) => {
             const data = d.data() as Record<string, unknown>;
             const cat =
-              data.category === 'bug' || data.category === 'pertanyaan' ? data.category : 'saran';
+              data.category === 'bug' ||
+              data.category === 'pertanyaan' ||
+              data.category === 'dukungan'
+                ? data.category
+                : 'saran';
             return {
               id: d.id,
               userId: typeof data.userId === 'string' ? data.userId : null,
@@ -566,6 +572,8 @@ export function AdminPortal() {
               userEmail: String(data.userEmail || '-'),
               category: cat,
               message: String(data.message || ''),
+              whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : '',
+              amountLabel: typeof data.amountLabel === 'string' ? data.amountLabel : '',
               resolved: Boolean(data.resolved),
               date: String(data.date || todayIso),
               createdAt: Number(data.createdAt || 0),
@@ -855,11 +863,16 @@ export function AdminPortal() {
   const filteredFeedbacks = useMemo(
     () =>
       feedbacks.filter((f) => {
+        if (feedbackFilter === 'dukungan') return f.category === 'dukungan';
         if (feedbackFilter === 'open') return !f.resolved;
         if (feedbackFilter === 'resolved') return f.resolved;
         return true;
       }),
     [feedbacks, feedbackFilter],
+  );
+  const donationFeedbackCount = useMemo(
+    () => feedbacks.filter((f) => f.category === 'dukungan').length,
+    [feedbacks],
   );
 
   function handleExportUsersCsv() {
@@ -1068,7 +1081,7 @@ export function AdminPortal() {
     { id: 'users', label: 'Daftar User & Isi', icon: Users, badge: users.length },
     { id: 'system_data', label: 'Seluruh Isi Sistem', icon: Database },
     { id: 'operations', label: 'Maintenance, Info & QRIS', icon: Wrench },
-    { id: 'feedback', label: 'Kotak Saran & Bug', icon: MessageSquare, badge: openFeedbackCount },
+    { id: 'feedback', label: 'Saran, Bug & Dukungan', icon: MessageSquare, badge: openFeedbackCount },
     { id: 'notifications', label: 'Notifikasi & FCM', icon: Bell },
     { id: 'settings', label: 'Keamanan & Log', icon: Settings },
   ];
@@ -2182,15 +2195,16 @@ export function AdminPortal() {
             <div className="bg-white rounded-3xl p-5 border-2 border-[#B8E0F6] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-extrabold text-base">Kotak Saran &amp; Laporan Bug Pengguna</h3>
+                  <h3 className="font-extrabold text-base">Kotak Saran, Bug &amp; Dukungan Matcha</h3>
                   <p className="text-[11px] text-slate-400">
-                    Masukan langsung dari tombol &quot;Kirim Saran / Lapor Bug&quot; di aplikasi user
+                    Masukan dari menu Akun Saya &amp; pesan pendukung setelah scan QRIS Traktir Es Matcha
                   </p>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {(
                     [
                       { id: 'all', label: `Semua (${feedbacks.length})` },
+                      { id: 'dukungan', label: `Dukungan Matcha (${donationFeedbackCount})` },
                       { id: 'open', label: `Baru (${openFeedbackCount})` },
                       { id: 'resolved', label: 'Selesai' },
                     ] as const
@@ -2213,32 +2227,76 @@ export function AdminPortal() {
 
               {filteredFeedbacks.length === 0 ? (
                 <p className="text-xs text-slate-400 text-center py-8">
-                  Belum ada saran atau laporan bug di kategori ini.
+                  Belum ada pesan atau dukungan di kategori ini.
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {filteredFeedbacks.map((f) => (
+                  {filteredFeedbacks.map((f) => {
+                    const waDigits = (f.whatsapp || '').replace(/\D/g, '');
+                    const waNormalized = waDigits.startsWith('0')
+                      ? `62${waDigits.slice(1)}`
+                      : waDigits.startsWith('62')
+                        ? waDigits
+                        : waDigits
+                          ? `62${waDigits}`
+                          : '';
+                    const waLink = waNormalized
+                      ? `https://wa.me/${waNormalized}?text=${encodeURIComponent(
+                          `Halo ${f.userName}, terima kasih banyak ya sudah mendukung Catatanku ID!`,
+                        )}`
+                      : '';
+                    return (
                     <div
                       key={f.id}
-                      className="p-4 rounded-2xl bg-[#F8FCFF] border border-sky-100 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
+                        f.category === 'dukungan'
+                          ? 'bg-[#FFF0F6]/70 border-[#FFB7D5]'
+                          : 'bg-[#F8FCFF] border-sky-100'
+                      }`}
                     >
-                      <div className="space-y-1 min-w-0">
+                      <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                              f.category === 'bug'
-                                ? 'bg-rose-100 text-rose-700'
-                                : f.category === 'pertanyaan'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-[#EBF5FF] text-[#0369A1]'
+                              f.category === 'dukungan'
+                                ? 'bg-pink-200 text-[#9D174D]'
+                                : f.category === 'bug'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : f.category === 'pertanyaan'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-[#EBF5FF] text-[#0369A1]'
                             }`}
                           >
-                            {f.category}
+                            {f.category === 'dukungan' ? 'Dukungan Matcha' : f.category}
                           </span>
+                          {f.amountLabel && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FFF9E6] text-amber-900 border border-amber-200">
+                              {f.amountLabel}
+                            </span>
+                          )}
                           <span className="font-bold text-xs text-[#1E3A5F]">{f.userName}</span>
-                          <span className="text-[11px] text-slate-400">({f.userEmail})</span>
+                          {f.userEmail && f.userEmail !== '-' && (
+                            <span className="text-[11px] text-slate-400">({f.userEmail})</span>
+                          )}
                           <span className="text-[10px] text-slate-400">• {f.date}</span>
                         </div>
+                        {f.whatsapp && (
+                          <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                            <span className="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                              WA: {f.whatsapp}
+                            </span>
+                            {waLink && (
+                              <a
+                                href={waLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-bold text-[#0369A1] hover:underline"
+                              >
+                                Balas via WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        )}
                         <p className="text-xs text-slate-700 leading-relaxed">{f.message}</p>
                       </div>
                       <button
@@ -2255,10 +2313,10 @@ export function AdminPortal() {
                               ),
                             );
                             setSuccessMsg(
-                              nextResolved ? 'Saran ditandai selesai!' : 'Saran dibuka kembali.',
+                              nextResolved ? 'Pesan ditandai selesai!' : 'Pesan dibuka kembali.',
                             );
                           } catch {
-                            setErrorMsg('Gagal memperbarui status saran.');
+                            setErrorMsg('Gagal memperbarui status pesan.');
                           }
                         }}
                         className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 ${
@@ -2271,7 +2329,8 @@ export function AdminPortal() {
                         {f.resolved ? 'Selesai' : 'Tandai Selesai'}
                       </button>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>

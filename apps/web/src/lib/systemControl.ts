@@ -202,11 +202,15 @@ export async function submitUserFeedback(payload: {
   userId: string | null;
   userName: string;
   userEmail: string;
-  category: 'saran' | 'bug' | 'pertanyaan';
+  category: 'saran' | 'bug' | 'pertanyaan' | 'dukungan';
   message: string;
+  whatsapp?: string;
+  amountLabel?: string;
 }): Promise<void> {
   await addDoc(collection(db, 'user_feedback'), {
     ...payload,
+    whatsapp: payload.whatsapp?.trim() || '',
+    amountLabel: payload.amountLabel?.trim() || '',
     resolved: false,
     createdAt: Date.now(),
     date: new Date().toISOString().slice(0, 10),
