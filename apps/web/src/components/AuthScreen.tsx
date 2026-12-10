@@ -313,7 +313,7 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
           </form>
           <div className="mt-4 flex justify-center">
             <span className="inline-flex items-center rounded-full border-2 border-[#1E3A5F] bg-[#FFF9E6] px-3 py-0.5 text-[11px] font-extrabold text-[#1E3A5F]">
-              Catatanku ID v2.0.0
+              Catatanku ID v2.0.5
             </span>
           </div>
           </div>

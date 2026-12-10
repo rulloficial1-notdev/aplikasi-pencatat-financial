@@ -332,21 +332,21 @@ func main() {
 		}
 		versionName := strings.TrimSpace(os.Getenv("APP_LATEST_VERSION_NAME"))
 		if versionName == "" {
-			versionName = "2.0.4"
+			versionName = "2.0.5"
 		}
 		apkURL := strings.TrimSpace(os.Getenv("APP_LATEST_APK_URL"))
 		if apkURL == "" {
-			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.4.apk"
+			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.5.apk"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"versionName": versionName,
-			"versionCode": 6,
+			"versionCode": 7,
 			"tagName":     "v" + versionName,
 			"apkUrl":      apkURL,
 			"changelog": []string{
-				"Perbaikan seluruh popup/modal agar otomatis menutup dan tidak pernah bertumpuk.",
-				"Perbaikan notifikasi instan (tes notif tanpa macet, tanpa suara ganda, jadwal harian stabil Android 12+).",
-				"Popup pembaruan wajib dengan unduhan APK latar belakang & progres notifikasi.",
+				"Tur panduan interaktif 13 langkah lengkap dengan sorotan fitur, contoh tampilan (SS), jeda baca otomatis, dan live preview form.",
+				"Fitur Isi Saldo Awal Kamu agar saldo tidak mulai dari Rp 0, serta dropdown dompet dengan ikon uang dan saldo live.",
+				"Header lebih rapi (tombol Keluar dipindah ke Akun Saya) dan desain baru kartu Transaksi Terbaru.",
 			},
 		})
 	})

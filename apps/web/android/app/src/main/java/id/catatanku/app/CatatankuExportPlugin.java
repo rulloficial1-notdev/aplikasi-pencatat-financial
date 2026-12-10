@@ -50,7 +50,7 @@ public class CatatankuExportPlugin extends Plugin {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? info.getLongVersionCode()
                     : info.versionCode;
-            String versionName = info.versionName != null ? info.versionName : "2.0.4";
+            String versionName = info.versionName != null ? info.versionName : "2.0.5";
 
             JSObject ret = new JSObject();
             ret.put("versionName", versionName);
@@ -58,8 +58,8 @@ public class CatatankuExportPlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception err) {
             JSObject ret = new JSObject();
-            ret.put("versionName", "2.0.4");
-            ret.put("versionCode", 6);
+            ret.put("versionName", "2.0.5");
+            ret.put("versionCode", 7);
             call.resolve(ret);
         }
     }
