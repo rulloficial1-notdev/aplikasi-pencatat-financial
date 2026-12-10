@@ -1181,27 +1181,30 @@ export function App() {
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <div
                   data-tour="balance-card"
-                  className="lg:col-span-7 rounded-3xl bg-white p-6 border-2 border-[#B8E0F6] shadow-sm relative overflow-hidden"
+                  className="lg:col-span-7 rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm relative overflow-hidden"
                 >
-                  <div className="absolute right-3 top-2 pointer-events-none">
-                    <CatCoinMascotSvg />
-                  </div>
-
                   <div className="relative">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      TOTAL SALDO KAMU
-                    </p>
-                    <h2 className="text-3xl sm:text-4xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
-                      {formatRupiah(totalBalance)}
-                    </h2>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Total catatan semua dompetmu (bukan rekening bank asli)
-                    </p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                          TOTAL SALDO KAMU
+                        </p>
+                        <h2 className="text-[26px] sm:text-4xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums leading-tight break-words">
+                          {formatRupiah(totalBalance)}
+                        </h2>
+                        <p className="text-[11px] leading-snug text-slate-400 mt-1">
+                          Total catatan semua dompetmu (bukan rekening bank asli)
+                        </p>
+                      </div>
+                      <div className="shrink-0 -mt-1 -mr-1 pointer-events-none">
+                        <CatCoinMascotSvg />
+                      </div>
+                    </div>
                     <button
                       type="button"
                       data-tour="initial-balance-btn"
                       onClick={openInitialBalanceModal}
-                      className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/25 text-[11px] font-bold transition active:scale-95"
+                      className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/25 text-[11px] font-bold transition active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5 text-[#DB2777]" />
                       {wallets.every((w) => w.balance === 0)
