@@ -363,6 +363,7 @@ export function TutorialModal({
   const [autoPlay, setAutoPlay] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(AUTO_READ_SECONDS);
   const [understood, setUnderstood] = useState(initialUnderstood);
+  const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
@@ -495,12 +496,17 @@ export function TutorialModal({
   }, [stepIndex, activeTab, measureTarget]);
 
   function handleClose() {
-    onClose(understood);
+    if (!understood) {
+      setAutoPlay(false);
+      setClosePromptOpen(true);
+      return;
+    }
+    onClose(true);
   }
 
   function handleNext() {
     if (isLast) {
-      onClose(understood);
+      handleClose();
     } else {
       setStepIndex((s) => s + 1);
     }
@@ -737,6 +743,62 @@ export function TutorialModal({
           </div>
         </div>
       </div>
+
+      {/* Popup Konfirmasi saat klik Tutup sebelum mencentang "Sudah mengerti" */}
+      {closePromptOpen && (
+        <div
+          onClick={() => setClosePromptOpen(false)}
+          className="fixed inset-0 z-[70] bg-slate-900/45 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-xs rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-2xl text-center space-y-3 animate-[fadeInUp_0.2s_ease-out]"
+          >
+            <div className="w-12 h-12 mx-auto rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-1 overflow-hidden">
+              <CatAvatarSvg mood="happy" />
+            </div>
+            <div>
+              <h4 className="font-extrabold text-[#1E3A5F] text-base">Sudah mengerti?</h4>
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Jika sudah mengerti, maka centang{' '}
+                <span className="font-bold text-[#1E3A5F]">Saya sudah mengerti</span> lalu kamu bisa
+                melakukan pencatatan sekarang juga!
+              </p>
+            </div>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setUnderstood(true);
+                  setClosePromptOpen(false);
+                  onClose(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+              >
+                <Check className="w-4 h-4" strokeWidth={3} />
+                Centang &amp; Mulai Catat Sekarang
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setClosePromptOpen(false);
+                  onClose(false);
+                }}
+                className="w-full py-2 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] font-bold text-xs transition"
+              >
+                Belum, Tutup &amp; Ingatkan Lagi Nanti
+              </button>
+              <button
+                type="button"
+                onClick={() => setClosePromptOpen(false)}
+                className="w-full py-1 text-[11px] font-semibold text-slate-400 hover:text-slate-600 transition"
+              >
+                Lanjut Baca Panduan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

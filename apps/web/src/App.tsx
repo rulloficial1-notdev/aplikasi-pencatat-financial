@@ -284,6 +284,8 @@ export function App() {
   const [newBudgetLimit, setNewBudgetLimit] = useState('');
   const [depositGoalTarget, setDepositGoalTarget] = useState<(typeof INITIAL_GOALS)[number] | null>(null);
   const [depositGoalAmount, setDepositGoalAmount] = useState('100.000');
+  const [initialBalanceOpen, setInitialBalanceOpen] = useState(false);
+  const [initialBalanceDraft, setInitialBalanceDraft] = useState<Record<string, string>>({});
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [isNewRegisteredUser, setIsNewRegisteredUser] = useState(false);
@@ -342,6 +344,16 @@ export function App() {
     } else {
       localStorage.removeItem(understoodKey);
     }
+  }
+
+  function openInitialBalanceModal() {
+    closeAllFormModals();
+    const draft: Record<string, string> = {};
+    for (const w of financeRef.current.wallets) {
+      draft[w.id] = w.balance > 0 ? formatNominalInput(String(w.balance)) : '';
+    }
+    setInitialBalanceDraft(draft);
+    setInitialBalanceOpen(true);
   }
 
   function startInteractiveTour() {
@@ -638,6 +650,7 @@ export function App() {
     setAdjustWalletTarget(null);
     setBudgetModalOpen(false);
     setDepositGoalTarget(null);
+    setInitialBalanceOpen(false);
     setProfileModalOpen(false);
     setNotifModalOpen(false);
     setLogoutModalOpen(false);
@@ -926,8 +939,18 @@ export function App() {
                     <p className="text-[11px] text-slate-400 mt-0.5">
                       Total catatan semua dompetmu (bukan rekening bank asli)
                     </p>
+                    <button
+                      type="button"
+                      onClick={openInitialBalanceModal}
+                      className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/25 text-[11px] font-bold transition active:scale-95"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#DB2777]" />
+                      {wallets.every((w) => w.balance === 0)
+                        ? 'Isi Saldo Awal Kamu'
+                        : 'Atur / Tambah Saldo Awal'}
+                    </button>
 
-                    <div className="grid grid-cols-2 gap-3 mt-6">
+                    <div className="grid grid-cols-2 gap-3 mt-4">
                       <div className="rounded-2xl bg-[#EBF5FF] p-3.5 border border-[#B8E0F6]">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0369A1]">
                           <span className="w-2 h-2 rounded-full bg-sky-400" />
@@ -2425,6 +2448,155 @@ export function App() {
         </div>
       )}
 
+      {/* Isi Saldo Awal Dompet Modal (agar tidak mulai dari Rp 0) */}
+      {initialBalanceOpen && !confirmAction && !errorNotif && (
+        <div
+          onClick={() => setInitialBalanceOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const current = financeRef.current;
+                const nextWallets = current.wallets.map((w) => ({
+                  ...w,
+                  balance: parseNominal(initialBalanceDraft[w.id] || '0'),
+                }));
+                const nextTotal = nextWallets.reduce((acc, w) => acc + w.balance, 0);
+                await commitFinanceChange({ ...current, wallets: nextWallets }, async () => {
+                  await Promise.allSettled(
+                    nextWallets.map((w) => updateWalletBalanceApi(w.id, w.balance)),
+                  );
+                });
+                setInitialBalanceOpen(false);
+                setSaveNotif(
+                  nextTotal > 0
+                    ? `Saldo awal ${formatRupiah(nextTotal)} tersimpan! Sekarang siap mencatat.`
+                    : 'Saldo awal disimpan! Kamu bisa atur lagi kapan saja.',
+                );
+              } catch (err: unknown) {
+                setErrorNotif(
+                  err instanceof Error ? err.message : 'Gagal menyimpan saldo awal dompet.',
+                );
+              }
+            }}
+            className="bg-white w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-5 sm:p-6 border-2 border-[#1E3A5F] shadow-2xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 overflow-hidden shrink-0">
+                  <CatAvatarSvg mood="happy" />
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">
+                    Isi Saldo Awal Kamu
+                  </h4>
+                  <p className="text-[11px] text-slate-400">Biar tidak mulai dari Rp 0</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInitialBalanceOpen(false)}
+                aria-label="Tutup modal saldo awal"
+                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Masukkan uang yang sedang kamu pegang sekarang (misal Tunai <span className="font-bold text-[#1E3A5F]">Rp 100.000</span>). Nanti setiap pengeluaran atau pemasukan otomatis mengurangi &amp; menambah dari saldo awal ini!
+            </p>
+
+            <div className="space-y-3">
+              {wallets.map((w) => {
+                const isTunai = w.name.toLowerCase().includes('tunai') || w.id === 'w-tunai';
+                return (
+                  <div
+                    key={w.id}
+                    className={`p-3 rounded-2xl border space-y-2 ${
+                      w.accent === 'sky'
+                        ? 'bg-[#EBF5FF]/70 border-[#B8E0F6]'
+                        : w.accent === 'pink'
+                        ? 'bg-[#FFF0F6]/70 border-[#FFB7D5]'
+                        : 'bg-[#FFF9E6]/80 border-amber-200'
+                    }`}
+                  >
+                    <label className="block text-xs font-extrabold text-[#1E3A5F]">
+                      {w.name}
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">
+                        Rp
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={initialBalanceDraft[w.id] ?? ''}
+                        onChange={(e) =>
+                          setInitialBalanceDraft((prev) => ({
+                            ...prev,
+                            [w.id]: formatNominalInput(e.target.value),
+                          }))
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+                      />
+                    </div>
+                    {isTunai && (
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[50000, 100000, 200000, 500000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setInitialBalanceDraft((prev) => ({
+                                ...prev,
+                                [w.id]: formatNominalInput(String(preset)),
+                              }))
+                            }
+                            className="py-1 rounded-lg bg-white hover:bg-amber-100 text-[#1E3A5F] border border-amber-200 text-[10px] font-bold transition"
+                          >
+                            {preset / 1000}rb
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6]">
+              <span className="text-xs font-bold text-[#0369A1]">Total Saldo Awal</span>
+              <span className="text-sm font-extrabold text-[#1E3A5F] tabular-nums">
+                {formatRupiah(
+                  wallets.reduce((sum, w) => sum + parseNominal(initialBalanceDraft[w.id] || '0'), 0),
+                )}
+              </span>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+              >
+                Simpan Saldo Awal &amp; Mulai Catat
+              </button>
+              <button
+                type="button"
+                onClick={() => setInitialBalanceOpen(false)}
+                className="w-full py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-xs transition"
+              >
+                Mulai dari Rp 0 Dulu
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <UpdateCheckerModal />
 
       {/* Cute Welcome User Popup (with Cat, Flowers, Heart & Iced Matcha) */}
@@ -2452,6 +2624,9 @@ export function App() {
             saveTutorialUnderstood(understood);
             setTutorialOpen(false);
             setTab('home');
+            if (understood && financeRef.current.wallets.every((w) => w.balance === 0)) {
+              setTimeout(() => openInitialBalanceModal(), 250);
+            }
           }}
         />
       )}
