@@ -13,6 +13,11 @@ export interface SystemControlConfig {
   announcementTitle: string;
   announcementMessage: string;
   turnstileSiteKey: string;
+  donationEnabled: boolean;
+  donationTitle: string;
+  donationMessage: string;
+  donationAccountName: string;
+  donationQrisImage: string;
   updatedAt: number;
 }
 
@@ -36,6 +41,12 @@ export function createDefaultSystemControl(): SystemControlConfig {
     announcementMessage:
       'Terima kasih sudah menggunakan Catatanku ID! Jangan lupa catat pengeluaranmu hari ini ya.',
     turnstileSiteKey: ENV_TURNSTILE_SITE_KEY,
+    donationEnabled: false,
+    donationTitle: 'Traktir Es Matcha Developer',
+    donationMessage:
+      'Catatanku ID 100% gratis tanpa iklan. Kalau aplikasi ini membantu keuanganmu makin rapi, yuk dukung servernya tetap aktif dengan traktir es matcha seikhlasnya!',
+    donationAccountName: 'Catatanku ID',
+    donationQrisImage: '',
     updatedAt: 0,
   };
 }
@@ -76,6 +87,21 @@ function normalizeSystemControl(raw: unknown): SystemControlConfig {
       typeof obj.turnstileSiteKey === 'string' && obj.turnstileSiteKey.trim()
         ? obj.turnstileSiteKey.trim()
         : ENV_TURNSTILE_SITE_KEY,
+    donationEnabled: Boolean(obj.donationEnabled),
+    donationTitle:
+      typeof obj.donationTitle === 'string' && obj.donationTitle.trim()
+        ? obj.donationTitle.trim()
+        : base.donationTitle,
+    donationMessage:
+      typeof obj.donationMessage === 'string' && obj.donationMessage.trim()
+        ? obj.donationMessage.trim()
+        : base.donationMessage,
+    donationAccountName:
+      typeof obj.donationAccountName === 'string' && obj.donationAccountName.trim()
+        ? obj.donationAccountName.trim()
+        : base.donationAccountName,
+    donationQrisImage:
+      typeof obj.donationQrisImage === 'string' ? obj.donationQrisImage.trim() : '',
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   };
 }

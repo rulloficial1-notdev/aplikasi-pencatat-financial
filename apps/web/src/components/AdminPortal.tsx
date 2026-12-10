@@ -18,12 +18,14 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Coffee,
   Database,
   Download,
   Eye,
   EyeOff,
   FileJson,
   FileSpreadsheet,
+  Heart,
   Lock,
   LogOut,
   Mail,
@@ -31,12 +33,15 @@ import {
   Menu,
   MessageSquare,
   Play,
+  QrCode,
   RefreshCw,
   Search,
   Send,
   Settings,
   ShieldCheck,
   Smartphone,
+  Trash2,
+  Upload,
   Users,
   Wrench,
   X,
@@ -125,6 +130,7 @@ interface DownloadStatsState {
   totalClicks: number;
   todayClicks: number;
   webClicks: number;
+  qrisDownloads: number;
   lastVersion: string;
   lastDownloadAt: number | null;
   githubTotalApkDownloads: number;
@@ -222,11 +228,52 @@ const EMPTY_DOWNLOAD_STATS: DownloadStatsState = {
   totalClicks: 0,
   todayClicks: 0,
   webClicks: 0,
+  qrisDownloads: 0,
   lastVersion: '-',
   lastDownloadAt: null,
   githubTotalApkDownloads: 0,
   githubByTag: [],
 };
+
+async function compressQrisImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar QRIS.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tidak valid. Pilih JPG/PNG/WebP.'));
+      img.onload = () => {
+        const maxSide = 560;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (width > maxSide || height > maxSide) {
+          const ratio = Math.min(maxSide / width, maxSide / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Browser tidak mendukung pemrosesan gambar.'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        if (dataUrl.length > 350_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.72));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function AdminPortal() {
   const [adminAuthed, setAdminAuthed] = useState(
@@ -557,6 +604,7 @@ export function AdminPortal() {
           totalClicks: Number(data.totalClicks ?? 0) || 0,
           todayClicks: Number(daily[todayIso] ?? 0) || 0,
           webClicks: Number(data.webClicks ?? 0) || 0,
+          qrisDownloads: Number(data.qrisDownloads ?? 0) || 0,
           lastVersion: typeof data.lastVersion === 'string' ? data.lastVersion : '-',
           lastDownloadAt: typeof data.lastDownloadAt === 'number' ? data.lastDownloadAt : null,
         };
@@ -1000,7 +1048,7 @@ export function AdminPortal() {
     { id: 'overview', label: 'Ringkasan & Download', icon: Activity },
     { id: 'users', label: 'Daftar User & Isi', icon: Users, badge: users.length },
     { id: 'system_data', label: 'Seluruh Isi Sistem', icon: Database },
-    { id: 'operations', label: 'Maintenance & Info', icon: Wrench },
+    { id: 'operations', label: 'Maintenance, Info & QRIS', icon: Wrench },
     { id: 'feedback', label: 'Kotak Saran & Bug', icon: MessageSquare, badge: openFeedbackCount },
     { id: 'notifications', label: 'Notifikasi & FCM', icon: Bell },
     { id: 'settings', label: 'Keamanan & Log', icon: Settings },
@@ -1265,15 +1313,16 @@ export function AdminPortal() {
                   <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border border-amber-200">
                     <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
                       <Smartphone className="w-3.5 h-3.5" />
-                      Klik Buka Versi Web
+                      Web &amp; QRIS Matcha
                     </p>
                     <p className="text-2xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
                       {downloadStats.webClicks.toLocaleString('id-ID')}
                     </p>
                     <p className="text-[10.5px] text-slate-500 mt-0.5">
-                      {downloadStats.lastDownloadAt
-                        ? `Update: ${new Date(downloadStats.lastDownloadAt).toLocaleTimeString('id-ID')}`
-                        : 'Belum ada klik baru'}
+                      Unduh QRIS:{' '}
+                      <span className="font-bold text-pink-600">
+                        {downloadStats.qrisDownloads.toLocaleString('id-ID')}x
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -1727,8 +1776,9 @@ export function AdminPortal() {
             </div>
           )}
 
-          {/* 4. MAINTENANCE & GLOBAL ANNOUNCEMENT */}
+          {/* 4. MAINTENANCE, GLOBAL ANNOUNCEMENT & DUKUNGAN QRIS */}
           {menu === 'operations' && (
+            <div className="space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* Mode Maintenance Card */}
               <div className="bg-white rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] space-y-4">
@@ -1925,6 +1975,185 @@ export function AdminPortal() {
                   {savingControl ? 'Menyimpan...' : 'Simpan & Terbitkan Pengumuman'}
                 </button>
               </div>
+            </div>
+
+            {/* Dukungan / Traktir Es Matcha Developer (Upload QRIS) */}
+            <div className="bg-white rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-10 h-10 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] flex items-center justify-center">
+                    <QrCode className="w-5 h-5 text-[#DB2777]" />
+                  </span>
+                  <div>
+                    <h3 className="font-extrabold text-sm sm:text-base flex items-center gap-1.5">
+                      Dukungan Traktir Matcha (QRIS)
+                      <Heart className="w-4 h-4 text-pink-400" />
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Tampil sopan di menu Akun Saya, Halaman /download, &amp; 1x saat user mencapai 10 transaksi
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-full bg-[#FFF0F6] border border-[#FFB7D5]">
+                  <span className="text-xs font-extrabold text-[#9D174D]">
+                    {sysControl.donationEnabled ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sysControl.donationEnabled}
+                    onChange={(e) =>
+                      setSysControl((prev) => ({
+                        ...prev,
+                        donationEnabled: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-pink-400"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                {/* Upload & Preview Gambar QRIS */}
+                <div className="md:col-span-5 p-4 rounded-2xl bg-[#F4FAFF] border-2 border-dashed border-[#B8E0F6] text-center space-y-3">
+                  {sysControl.donationQrisImage ? (
+                    <div className="space-y-2">
+                      <div className="bg-white p-2 rounded-2xl border border-sky-100 inline-block max-w-[210px]">
+                        <img
+                          src={sysControl.donationQrisImage}
+                          alt="Pratinjau QRIS Admin"
+                          className="w-full h-auto max-h-52 object-contain rounded-xl"
+                        />
+                      </div>
+                      <p className="text-[10.5px] font-bold text-emerald-700">
+                        Gambar QRIS siap ditampilkan!
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="py-6 space-y-1.5">
+                      <QrCode className="w-10 h-10 text-sky-400 mx-auto" />
+                      <p className="text-xs font-bold text-[#1E3A5F]">Belum ada gambar QRIS</p>
+                      <p className="text-[11px] text-slate-400">
+                        Upload foto/screenshot QRIS kamu (JPG/PNG/WebP), otomatis dikompres hemat kuota!
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border border-[#B8E0F6] text-xs font-bold cursor-pointer transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{sysControl.donationQrisImage ? 'Ganti QRIS' : 'Upload Gambar QRIS'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await compressQrisImageToDataUrl(file);
+                            setSysControl((prev) => ({
+                              ...prev,
+                              donationQrisImage: dataUrl,
+                              donationEnabled: true,
+                            }));
+                            setSuccessMsg('Gambar QRIS siap! Klik "Simpan & Terbitkan QRIS" untuk menerapkan.');
+                          } catch (err: unknown) {
+                            setErrorMsg(
+                              err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.',
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                    {sysControl.donationQrisImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSysControl((prev) => ({
+                            ...prev,
+                            donationQrisImage: '',
+                            donationEnabled: false,
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#BE185D] border border-[#FFB7D5] text-xs font-bold transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Form Teks Ajakan */}
+                <div className="md:col-span-7 space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Judul Popup Dukungan
+                    </label>
+                    <input
+                      type="text"
+                      value={sysControl.donationTitle}
+                      onChange={(e) =>
+                        setSysControl((prev) => ({ ...prev, donationTitle: e.target.value }))
+                      }
+                      placeholder="Misal: Traktir Es Matcha Developer"
+                      className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1E3A5F]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Nama Penerima / Merchant QRIS
+                    </label>
+                    <input
+                      type="text"
+                      value={sysControl.donationAccountName}
+                      onChange={(e) =>
+                        setSysControl((prev) => ({ ...prev, donationAccountName: e.target.value }))
+                      }
+                      placeholder="Misal: Catatanku ID / Nama Tokomu"
+                      className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1E3A5F]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Pesan Ramah untuk Pengguna
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={sysControl.donationMessage}
+                      onChange={(e) =>
+                        setSysControl((prev) => ({ ...prev, donationMessage: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-[#1E3A5F]"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-[#FFF9E6] border border-amber-200 text-[11px] font-semibold text-amber-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Coffee className="w-3.5 h-3.5" />
+                      Total Klik Unduh QRIS:
+                    </span>
+                    <span className="font-extrabold tabular-nums">
+                      {downloadStats.qrisDownloads.toLocaleString('id-ID')}x
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingControl}
+                    onClick={() => {
+                      if (sysControl.donationEnabled && !sysControl.donationQrisImage) {
+                        setErrorMsg('Upload gambar QRIS dulu sebelum mengaktifkan fitur dukungan ya!');
+                        return;
+                      }
+                      void handleSaveSystemControl(sysControl, 'Update QRIS Dukungan Developer');
+                    }}
+                    className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] disabled:opacity-60"
+                  >
+                    {savingControl ? 'Menyimpan...' : 'Simpan & Terbitkan QRIS'}
+                  </button>
+                </div>
+              </div>
+            </div>
             </div>
           )}
 

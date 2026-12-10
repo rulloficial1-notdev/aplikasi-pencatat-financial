@@ -8,5 +8,10 @@
   "announcementTitle": "Info Terbaru Catatanku ID",
   "announcementMessage": "Terima kasih sudah menggunakan Catatanku ID! Jangan lupa catat pengeluaranmu hari ini ya.",
   "turnstileSiteKey": "",
+  "donationEnabled": false,
+  "donationTitle": "Traktir Es Matcha Developer",
+  "donationMessage": "Catatanku ID 100% gratis tanpa iklan. Kalau aplikasi ini membantu keuanganmu makin rapi, yuk dukung servernya tetap aktif dengan traktir es matcha seikhlasnya!",
+  "donationAccountName": "Catatanku ID",
+  "donationQrisImage": "",
   "updatedAt": 0
 }

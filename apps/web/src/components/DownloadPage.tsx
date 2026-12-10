@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Download, Smartphone } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Coffee, Download, Smartphone } from 'lucide-react';
 import { doc, increment, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { CatatankuAppIcon } from './CatatankuAppIcon';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { DonationQrisModal } from './DonationQrisModal';
 import { SuccessPopup } from './KawaiiPopups';
+import {
+  fetchSystemControl,
+  loadSystemControlLocal,
+  type SystemControlConfig,
+} from '../lib/systemControl';
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
@@ -21,12 +27,20 @@ function parseSemverScore(raw: string): number {
 
 export function DownloadPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [donationOpen, setDonationOpen] = useState(false);
+  const [sysControl, setSysControl] = useState<SystemControlConfig>(() => loadSystemControlLocal());
   const [notif, setNotif] = useState<string | null>(null);
   const [latestInfo, setLatestInfo] = useState({
     version: FALLBACK_VERSION,
     fileName: FALLBACK_APK_NAME,
     downloadUrl: FALLBACK_APK_URL,
   });
+
+  useEffect(() => {
+    fetchSystemControl()
+      .then((cfg) => setSysControl(cfg))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +184,41 @@ export function DownloadPage() {
             </div>
           ))}
         </div>
+
+        {/* Kartu Dukungan QRIS (tampil otomatis jika diaktifkan & QRIS diupload dari Admin) */}
+        {sysControl.donationEnabled && sysControl.donationQrisImage && (
+          <div className="bg-white rounded-3xl p-5 border-2 border-[#FFB7D5] shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 text-center sm:text-left">
+              <span className="w-11 h-11 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] flex items-center justify-center shrink-0">
+                <Coffee className="w-5 h-5 text-[#DB2777]" />
+              </span>
+              <div>
+                <h2 className="font-extrabold text-sm text-[#1E3A5F]">
+                  {sysControl.donationTitle}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  100% gratis tanpa iklan — dukung server Catatanku ID tetap aktif via QRIS seikhlasnya!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDonationOpen(true)}
+              className="px-4 py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] whitespace-nowrap shrink-0 transition"
+            >
+              Traktir via QRIS
+            </button>
+          </div>
+        )}
       </div>
+
+      {donationOpen && sysControl.donationEnabled && sysControl.donationQrisImage && (
+        <DonationQrisModal
+          config={sysControl}
+          onClose={() => setDonationOpen(false)}
+          onDownloaded={(msg) => setNotif(msg)}
+        />
+      )}
 
       {confirmOpen && (
         <ConfirmActionModal

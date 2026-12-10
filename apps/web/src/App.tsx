@@ -78,6 +78,7 @@ import { WelcomeUserModal } from './components/WelcomeUserModal';
 import { UpdateCheckerModal } from './components/UpdateCheckerModal';
 import { AdminPortal } from './components/AdminPortal';
 import { DownloadPage } from './components/DownloadPage';
+import { DonationQrisModal } from './components/DonationQrisModal';
 import { WalletSelect } from './components/WalletSelect';
 import {
   formatHariTanggal,
@@ -114,6 +115,8 @@ export function App() {
   const [feedbackCategory, setFeedbackCategory] = useState<'saran' | 'bug' | 'pertanyaan'>('saran');
   const [feedbackText, setFeedbackText] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [donationModalOpen, setDonationModalOpen] = useState(false);
+  const [donationMilestoneMode, setDonationMilestoneMode] = useState(false);
 
   useEffect(() => {
     fetchSystemControl()
@@ -424,6 +427,46 @@ export function App() {
       setTxCategory('Makan');
     }
   }, []);
+
+    // Milestone ramah 1x saja: saat user sudah rajin mencatat >= 10 transaksi & QRIS aktif
+    useEffect(() => {
+      if (
+        !authReady ||
+        enteringApp ||
+        (!user && !guestMode) ||
+        welcomeOpen ||
+        tutorialOpen ||
+        modalOpen ||
+        !systemControl.donationEnabled ||
+        !systemControl.donationQrisImage
+      ) {
+        return;
+      }
+      if (transactions.length < 10) return;
+      const milestoneKey = 'catatku_matcha_milestone_shown_v1';
+      try {
+        if (localStorage.getItem(milestoneKey) === 'true') return;
+        localStorage.setItem(milestoneKey, 'true');
+      } catch {
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        setDonationMilestoneMode(true);
+        setDonationModalOpen(true);
+      }, 900);
+      return () => window.clearTimeout(timer);
+    }, [
+      authReady,
+      enteringApp,
+      user,
+      guestMode,
+      welcomeOpen,
+      tutorialOpen,
+      modalOpen,
+      transactions.length,
+      systemControl.donationEnabled,
+      systemControl.donationQrisImage,
+    ]);
 
   useEffect(() => {
     if (!authReady || enteringApp || (!user && !guestMode)) return;
@@ -767,6 +810,7 @@ export function App() {
     setDepositGoalTarget(null);
     setInitialBalanceOpen(false);
     setFeedbackModalOpen(false);
+    setDonationModalOpen(false);
     setProfileModalOpen(false);
     setNotifModalOpen(false);
     setLogoutModalOpen(false);
@@ -2447,6 +2491,21 @@ export function App() {
               Kirim Saran / Lapor Bug
             </button>
 
+            {systemControl.donationEnabled && systemControl.donationQrisImage && (
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileModalOpen(false);
+                  setDonationMilestoneMode(false);
+                  setDonationModalOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border-2 border-[#FFB7D5] font-bold text-xs transition"
+              >
+                <Coffee className="w-3.5 h-3.5 text-[#DB2777]" />
+                {systemControl.donationTitle || 'Traktir Es Matcha Developer (QRIS)'}
+              </button>
+            )}
+
             <div className="pt-2 border-t border-slate-100">
               <button
                 type="button"
@@ -2463,6 +2522,20 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Popup Dukungan / Traktir Es Matcha via QRIS */}
+      {donationModalOpen &&
+        systemControl.donationEnabled &&
+        systemControl.donationQrisImage &&
+        !confirmAction &&
+        !errorNotif && (
+          <DonationQrisModal
+            config={systemControl}
+            milestoneMode={donationMilestoneMode}
+            onClose={() => setDonationModalOpen(false)}
+            onDownloaded={(msg) => setSaveNotif(msg)}
+          />
+        )}
 
       {/* Kirim Saran / Lapor Bug Modal (masuk ke Inbox Admin) */}
       {feedbackModalOpen && !confirmAction && !errorNotif && (
