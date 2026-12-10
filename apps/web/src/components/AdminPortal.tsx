@@ -67,6 +67,7 @@ import {
   fetchSystemControl,
   loadSystemControlLocal,
   logAdminAuditAction,
+  replyToUserFeedback,
   saveSystemControlRemote,
   type AnnouncementTone,
   type SystemControlConfig,
@@ -109,6 +110,8 @@ interface AdminFeedbackItem {
   message: string;
   whatsapp?: string;
   amountLabel?: string;
+  adminReply?: string;
+  repliedAt?: number;
   resolved: boolean;
   date: string;
   createdAt: number;
@@ -426,8 +429,10 @@ export function AdminPortal() {
   const [sysTab, setSysTab] = useState<SystemDataTab>('transactions');
   const [sysSearch, setSysSearch] = useState('');
 
-  // Feedback filter
+  // Feedback filter & reply drafts
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | 'dukungan' | 'open' | 'resolved'>('all');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
 
   // Notifications & Broadcast
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
@@ -574,6 +579,8 @@ export function AdminPortal() {
               message: String(data.message || ''),
               whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : '',
               amountLabel: typeof data.amountLabel === 'string' ? data.amountLabel : '',
+              adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
+              repliedAt: typeof data.repliedAt === 'number' ? data.repliedAt : 0,
               resolved: Boolean(data.resolved),
               date: String(data.date || todayIso),
               createdAt: Number(data.createdAt || 0),
@@ -2298,6 +2305,77 @@ export function AdminPortal() {
                           </div>
                         )}
                         <p className="text-xs text-slate-700 leading-relaxed">{f.message}</p>
+
+                        {f.adminReply && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-white border border-[#B8E0F6] space-y-0.5">
+                            <p className="text-[10px] font-extrabold text-[#0369A1]">
+                              Balasan Admin (terkirim ke Kotak Notifikasi user)
+                              {f.repliedAt
+                                ? ` • ${new Date(f.repliedAt).toLocaleString('id-ID')}`
+                                : ''}
+                            </p>
+                            <p className="text-xs text-[#1E3A5F] leading-relaxed">{f.adminReply}</p>
+                          </div>
+                        )}
+
+                        <div className="pt-1.5 flex flex-col sm:flex-row gap-1.5">
+                          <input
+                            type="text"
+                            placeholder={
+                              f.adminReply
+                                ? 'Ubah balasan untuk user ini...'
+                                : 'Tulis balasan Admin (muncul di Lonceng Notifikasi user)...'
+                            }
+                            value={replyDrafts[f.id] ?? ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))
+                            }
+                            className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-xs text-[#1E3A5F] focus:outline-none focus:border-pink-300"
+                          />
+                          <button
+                            type="button"
+                            disabled={sendingReplyId === f.id}
+                            onClick={async () => {
+                              const draft = (replyDrafts[f.id] || '').trim();
+                              if (!draft) {
+                                setErrorMsg('Ketik isi balasan dulu sebelum mengirim ya!');
+                                return;
+                              }
+                              setSendingReplyId(f.id);
+                              try {
+                                const res = await replyToUserFeedback(f.id, draft);
+                                setFeedbacks((prev) =>
+                                  prev.map((item) =>
+                                    item.id === f.id
+                                      ? {
+                                          ...item,
+                                          adminReply: res.adminReply,
+                                          repliedAt: res.repliedAt,
+                                          resolved: true,
+                                        }
+                                      : item,
+                                  ),
+                                );
+                                setReplyDrafts((prev) => ({ ...prev, [f.id]: '' }));
+                                void logAdminAuditAction(
+                                  'Balas Pesan User',
+                                  `Membalas ${f.userName} (${f.category})`,
+                                );
+                                setSuccessMsg(
+                                  `Balasan terkirim! Akan langsung muncul di ikon Lonceng Notifikasi ${f.userName}.`,
+                                );
+                              } catch {
+                                setErrorMsg('Gagal mengirim balasan ke Firestore.');
+                              } finally {
+                                setSendingReplyId(null);
+                              }
+                            }}
+                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-[#1E3A5F] hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 disabled:opacity-50"
+                          >
+                            <Send className="w-3 h-3" />
+                            {sendingReplyId === f.id ? 'Mengirim...' : 'Kirim Balasan'}
+                          </button>
+                        </div>
                       </div>
                       <button
                         type="button"

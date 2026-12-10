@@ -1104,8 +1104,8 @@ export function App() {
               <button
                 type="button"
                 onClick={handleRequestPushNotification}
-                title="Notifikasi Harian"
-                aria-label="Notifikasi Harian"
+                title="Kotak Notifikasi & Pengingat"
+                aria-label="Kotak Notifikasi & Pengingat"
                 className="relative p-2 sm:p-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition active:scale-95"
               >
                 <Bell className="w-5 h-5" />
@@ -3158,15 +3158,20 @@ export function App() {
         />
       )}
 
-      {/* Cute Notification Popup Modal */}
+      {/* Cute Notification & Inbox Popup Modal */}
       {notifModalOpen && !confirmAction && !errorNotif && (
         <NotificationSettingsModal
           prefs={notifPrefs}
           snapshot={financialSnapshot}
+          userId={user?.uid ?? null}
           onChange={setNotifPrefs}
           onClose={() => setNotifModalOpen(false)}
           onSaveAndActivate={handleEnablePush}
           onSendTestNotification={handleRequestTestNotification}
+          onOpenFeedback={() => {
+            setNotifModalOpen(false);
+            setFeedbackModalOpen(true);
+          }}
         />
       )}
 

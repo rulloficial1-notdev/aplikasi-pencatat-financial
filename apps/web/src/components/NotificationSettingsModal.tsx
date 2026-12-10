@@ -1,4 +1,18 @@
-import { Bell, Clock, Play, SlidersHorizontal, Square, Volume2, VolumeX } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Bell,
+  Clock,
+  Inbox,
+  Megaphone,
+  MessageSquare,
+  MessageSquarePlus,
+  Play,
+  RefreshCw,
+  SlidersHorizontal,
+  Square,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   AFTERNOON_NOTIF_ID,
   EVENING_NOTIF_ID,
@@ -16,26 +30,57 @@ import {
   playAudioDataUrl,
   stopCustomAudioPlayback,
 } from '../lib/adminNotificationConfig';
+import {
+  fetchUserInbox,
+  loadUserInboxLocal,
+  markInboxReadNow,
+  type UserInboxItem,
+} from '../lib/systemControl';
 import { CatAvatarSvg } from './PastelIllustrations';
 
 interface NotificationSettingsModalProps {
   prefs: NotificationPreferences;
   snapshot: FinancialSummarySnapshot;
+  userId?: string | null;
   onChange: (next: NotificationPreferences) => void;
   onClose: () => void;
   onSaveAndActivate: () => void;
   onSendTestNotification: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export function NotificationSettingsModal({
   prefs,
   snapshot,
+  userId = null,
   onChange,
   onClose,
   onSaveAndActivate,
   onSendTestNotification,
+  onOpenFeedback,
 }: NotificationSettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<'inbox' | 'schedule'>('inbox');
+  const [inboxItems, setInboxItems] = useState<UserInboxItem[]>(() => loadUserInboxLocal(userId));
+  const [loadingInbox, setLoadingInbox] = useState(false);
   const preview = buildNotificationContent('pagi', snapshot, prefs);
+
+  const loadInbox = useCallback(
+    async (force = false) => {
+      setLoadingInbox(true);
+      try {
+        const list = await fetchUserInbox(userId, { force });
+        setInboxItems(list);
+        markInboxReadNow(userId);
+      } finally {
+        setLoadingInbox(false);
+      }
+    },
+    [userId],
+  );
+
+  useEffect(() => {
+    void loadInbox(false);
+  }, [loadInbox]);
 
   const update = <K extends keyof NotificationPreferences>(
     key: K,
@@ -121,13 +166,145 @@ export function NotificationSettingsModal({
             <CatAvatarSvg />
           </div>
           <h4 className="font-extrabold text-[#1E3A5F] text-base mt-2.5">
-            Pengingat & Suara Bacaan
+            Notifikasi &amp; Kotak Masuk
           </h4>
           <p className="text-[11px] text-[#1E3A5F]/75 mt-0.5">
-            Atur jadwal pagi, siang, sore, suara TTS Indonesia, dan isi ringkasan.
+            Lihat balasan Admin, pengumuman terbaru, atau atur jadwal pengingat harian.
           </p>
         </div>
 
+        {/* Switcher 2 Tab: Kotak Masuk vs Pengingat Harian */}
+        <div className="mt-3.5 grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#EBF5FF] border-2 border-[#1E3A5F]/20 relative z-10">
+          <button
+            type="button"
+            onClick={() => setActiveTab('inbox')}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-extrabold transition ${
+              activeTab === 'inbox'
+                ? 'bg-white text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
+                : 'text-[#1E3A5F]/70 hover:text-[#1E3A5F]'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5 text-[#DB2777]" />
+            <span>Kotak Masuk</span>
+            {inboxItems.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[9.5px] bg-[#FFF0F6] text-[#9D174D] border border-[#FFB7D5]">
+                {inboxItems.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-extrabold transition ${
+              activeTab === 'schedule'
+                ? 'bg-white text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
+                : 'text-[#1E3A5F]/70 hover:text-[#1E3A5F]'
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5 text-[#0369A1]" />
+            <span>Pengingat Harian</span>
+          </button>
+        </div>
+
+        {activeTab === 'inbox' && (
+          <div className="mt-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-extrabold text-[#1E3A5F]">
+                Balasan Admin &amp; Pengumuman
+              </p>
+              <button
+                type="button"
+                disabled={loadingInbox}
+                onClick={() => void loadInbox(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0369A1] hover:underline disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingInbox ? 'animate-spin' : ''}`} />
+                {loadingInbox ? 'Memuat...' : 'Segarkan'}
+              </button>
+            </div>
+
+            {loadingInbox && inboxItems.length === 0 ? (
+              <div className="p-6 text-center rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6] text-xs text-slate-500">
+                Memuat kotak masuk...
+              </div>
+            ) : inboxItems.length === 0 ? (
+              <div className="p-5 text-center rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6] space-y-2">
+                <p className="text-xs font-extrabold text-[#1E3A5F]">
+                  Belum ada notifikasi baru
+                </p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Kalau kamu mengirim Saran, Laporan Bug, atau Pesan Dukungan Matcha, balasan dari Admin akan muncul di sini!
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[45vh] overflow-y-auto pr-0.5">
+                {inboxItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`p-3.5 rounded-2xl border-2 space-y-1.5 ${
+                      item.kind === 'admin_reply'
+                        ? 'bg-[#FFF0F6] border-[#FFB7D5]'
+                        : 'bg-[#F4FAFF] border-[#B8E0F6]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#1E3A5F]">
+                        {item.kind === 'admin_reply' ? (
+                          <MessageSquare className="w-3.5 h-3.5 text-[#DB2777] shrink-0" />
+                        ) : (
+                          <Megaphone className="w-3.5 h-3.5 text-[#0369A1] shrink-0" />
+                        )}
+                        <span>{item.title}</span>
+                      </span>
+                      <span className="text-[9.5px] text-slate-400 shrink-0">
+                        {item.createdAt
+                          ? new Date(item.createdAt).toLocaleDateString('id-ID', {
+                              day: 'numeric',
+                              month: 'short',
+                            })
+                          : item.date}
+                      </span>
+                    </div>
+
+                    {item.originalMessage && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-white/80 border border-pink-100 text-[10.5px] text-slate-500">
+                        <span className="font-bold text-slate-600">Pesanmu: </span>
+                        {item.originalMessage}
+                      </div>
+                    )}
+
+                    <p className="text-xs text-[#1E3A5F] leading-relaxed font-medium">
+                      {item.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2 pt-1">
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  onClick={onOpenFeedback}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] font-extrabold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition"
+                >
+                  <MessageSquarePlus className="w-4 h-4 text-[#0369A1]" />
+                  <span>Kirim Saran / Lapor Bug ke Admin</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCloseCleanly}
+                className="w-full py-2.5 rounded-2xl bg-white text-[#1E3A5F] font-bold text-xs border-2 border-[#1E3A5F]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'schedule' && (
+        <>
         {/* Mode Suara & TTS */}
         <div className="mt-4 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFF9E6] p-3 space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E3A5F]">
@@ -416,6 +593,8 @@ export function NotificationSettingsModal({
             Simpan & Aktifkan
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

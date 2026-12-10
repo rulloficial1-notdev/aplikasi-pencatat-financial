@@ -1,4 +1,16 @@
-import { addDoc, collection, doc, getDoc, setDoc } from 'firebase/firestore';
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { db } from './firebase';
 
 export type AnnouncementTone = 'info' | 'promo' | 'warning';
@@ -215,4 +227,164 @@ export async function submitUserFeedback(payload: {
     createdAt: Date.now(),
     date: new Date().toISOString().slice(0, 10),
   });
+}
+
+export async function replyToUserFeedback(
+  feedbackId: string,
+  replyText: string,
+): Promise<{ adminReply: string; repliedAt: number }> {
+  const clean = replyText.trim();
+  const repliedAt = Date.now();
+  await updateDoc(doc(db, 'user_feedback', feedbackId), {
+    adminReply: clean,
+    repliedAt,
+    resolved: true,
+  });
+  return { adminReply: clean, repliedAt };
+}
+
+export interface UserInboxItem {
+  id: string;
+  kind: 'admin_reply' | 'broadcast';
+  category?: 'saran' | 'bug' | 'pertanyaan' | 'dukungan';
+  title: string;
+  body: string;
+  originalMessage?: string;
+  date: string;
+  createdAt: number;
+}
+
+const USER_INBOX_CACHE_PREFIX = 'catatku_user_inbox_v1_';
+const USER_INBOX_LAST_READ_PREFIX = 'catatku_user_inbox_read_v1_';
+const USER_INBOX_CACHE_TTL_MS = 15 * 60 * 1000; // 15 menit — hemat kuota Firestore
+
+interface CachedUserInbox {
+  fetchedAt: number;
+  items: UserInboxItem[];
+}
+
+export function loadUserInboxLocal(userId: string | null): UserInboxItem[] {
+  try {
+    const raw = localStorage.getItem(`${USER_INBOX_CACHE_PREFIX}${userId || 'guest'}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CachedUserInbox;
+    return Array.isArray(parsed?.items) ? parsed.items : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markInboxReadNow(userId: string | null): void {
+  try {
+    localStorage.setItem(`${USER_INBOX_LAST_READ_PREFIX}${userId || 'guest'}`, String(Date.now()));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getUnreadInboxCount(items: UserInboxItem[], userId: string | null): number {
+  try {
+    const lastRead = Number(
+      localStorage.getItem(`${USER_INBOX_LAST_READ_PREFIX}${userId || 'guest'}`) || '0',
+    );
+    return items.filter((item) => item.createdAt > lastRead).length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function fetchUserInbox(
+  userId: string | null,
+  options?: { force?: boolean },
+): Promise<UserInboxItem[]> {
+  const cacheKey = `${USER_INBOX_CACHE_PREFIX}${userId || 'guest'}`;
+  if (!options?.force) {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CachedUserInbox;
+        if (
+          parsed &&
+          typeof parsed.fetchedAt === 'number' &&
+          Date.now() - parsed.fetchedAt < USER_INBOX_CACHE_TTL_MS &&
+          Array.isArray(parsed.items)
+        ) {
+          return parsed.items;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
+  const [feedbackSnap, broadcastSnap] = await Promise.all([
+    userId
+      ? getDocs(query(collection(db, 'user_feedback'), where('userId', '==', userId))).catch(
+          () => null,
+        )
+      : Promise.resolve(null),
+    getDocs(query(collection(db, 'admin_broadcasts'), orderBy('createdAt', 'desc'), limit(10))).catch(
+      () => null,
+    ),
+  ]);
+
+  const items: UserInboxItem[] = [];
+
+  if (feedbackSnap) {
+    for (const d of feedbackSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const reply = typeof data.adminReply === 'string' ? data.adminReply.trim() : '';
+      if (!reply) continue;
+      const cat =
+        data.category === 'bug' || data.category === 'pertanyaan' || data.category === 'dukungan'
+          ? data.category
+          : 'saran';
+      const titleMap: Record<typeof cat, string> = {
+        saran: 'Balasan Admin untuk Saranmu',
+        bug: 'Balasan Admin untuk Laporan Bug',
+        pertanyaan: 'Jawaban Admin untuk Pertanyaanmu',
+        dukungan: 'Ucapan Terima Kasih dari Admin',
+      };
+      items.push({
+        id: `reply-${d.id}`,
+        kind: 'admin_reply',
+        category: cat,
+        title: titleMap[cat],
+        body: reply,
+        originalMessage: typeof data.message === 'string' ? data.message : '',
+        date: typeof data.date === 'string' ? data.date : '',
+        createdAt: Number(data.repliedAt || data.createdAt || 0),
+      });
+    }
+  }
+
+  if (broadcastSnap) {
+    for (const d of broadcastSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const targetUserId = typeof data.targetUserId === 'string' ? data.targetUserId : null;
+      if (targetUserId && targetUserId !== userId) continue;
+      const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'Info dari Admin';
+      const body = typeof data.body === 'string' ? data.body.trim() : '';
+      if (!body && !title) continue;
+      items.push({
+        id: `bc-${d.id}`,
+        kind: 'broadcast',
+        title,
+        body: body || title,
+        date: typeof data.date === 'string' ? data.date : '',
+        createdAt: Number(data.createdAt || 0),
+      });
+    }
+  }
+
+  items.sort((a, b) => b.createdAt - a.createdAt);
+
+  try {
+    const payload: CachedUserInbox = { fetchedAt: Date.now(), items };
+    localStorage.setItem(cacheKey, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota
+  }
+
+  return items;
 }
