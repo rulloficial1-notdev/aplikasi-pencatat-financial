@@ -50,6 +50,7 @@ import {
   applyTransactionToWallets,
   createEmptyFinanceSnapshot,
   hydrateFinanceSnapshot,
+  loadLocalFinanceSnapshot,
   persistFinanceSnapshot,
 } from './lib/financeSync';
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
@@ -186,6 +187,14 @@ export function App() {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
+        if (mutationSeqRef.current === startSeq) {
+          const localSnap = loadLocalFinanceSnapshot(activeUid);
+          setWallets(localSnap.wallets);
+          setTransactions(localSnap.transactions);
+          setBudgets(localSnap.budgets);
+          setGoals(localSnap.goals);
+          setDebts(localSnap.debts);
+        }
         setErrorNotif(
           err instanceof Error ? err.message : 'Gagal memuat data pencatatan dari server.',
         );
