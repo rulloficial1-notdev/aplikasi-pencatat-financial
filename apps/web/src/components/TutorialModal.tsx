@@ -6,13 +6,18 @@ import {
   ChevronRight,
   CreditCard,
   Download,
+  HelpCircle,
+  LogOut,
   Pause,
+  Pencil,
   Play,
   Plus,
   Sparkles,
   Target,
+  Trash2,
   TrendingDown,
   TrendingUp,
+  User as UserIcon,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
@@ -28,7 +33,15 @@ interface TutorialModalProps {
 }
 
 interface TourStep {
-  id: 'balance' | 'wallets' | 'quick-add' | 'budget' | 'reports' | 'goals-notif';
+  id:
+    | 'balance'
+    | 'wallets'
+    | 'quick-add'
+    | 'transactions'
+    | 'budget'
+    | 'reports'
+    | 'goals'
+    | 'header-menu';
   tab: TourTab;
   selector: string;
   title: string;
@@ -40,43 +53,57 @@ const TOUR_STEPS: TourStep[] = [
     id: 'balance',
     tab: 'home',
     selector: '[data-tour="balance-card"]',
-    title: 'Kenalan dengan "Total Saldo Kamu"',
-    desc: 'Ini bukan rekening bank asli, tapi catatan gabungan semua dompetmu (BCA + GoPay + Tunai). Setiap catat uang masuk/jajan, angkanya otomatis berubah.',
+    title: 'Total Saldo, Pemasukan & Pengeluaran',
+    desc: 'Total Saldo Kamu adalah gabungan catatan seluruh dompet (bukan rekening bank asli). Setiap catat uang masuk (+) saldo bertambah, setiap jajan (-) saldo berkurang otomatis.',
   },
   {
     id: 'wallets',
     tab: 'wallets',
     selector: '[data-tour="wallets-section"]',
-    title: 'Isi Saldo Awal Dompetmu Dulu',
-    desc: 'Klik "Sesuaikan" di dompet (BCA, GoPay, Tunai) untuk isi uang yang kamu pegang sekarang biar saldo gak minus, atau klik "+ Tambah Dompet".',
+    title: 'Dompet Saya, Saldo Awal & Transfer',
+    desc: 'Tekan "Sesuaikan" pada BCA, GoPay, atau Tunai untuk mengisi saldo awal agar tidak minus. Gunakan "Transfer" saat pindah uang antar dompet, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
   },
   {
     id: 'quick-add',
     tab: 'home',
     selector: '[data-tour="add-tx-btn"]',
-    title: 'Tekan Tombol + Setiap Habis Jajan',
-    desc: 'Habis beli makan, kopi, skincare, atau dapat transferan? Tekan tombol + ini, pilih Pengeluaran / Pemasukan / Transfer, isi nominal, lalu Simpan.',
+    title: 'Catat Cepat (+) & Pintasan 1x Tap',
+    desc: 'Habis makan, beli kopi, belanja, atau dapat transferan? Tekan tombol + ini untuk mencatat Pengeluaran, Pemasukan, atau Transfer dalam hitungan detik, atau pakai tombol Catat Cepat 1x Tap di Beranda.',
+  },
+  {
+    id: 'transactions',
+    tab: 'home',
+    selector: '[data-tour="transactions-card"]',
+    title: 'Riwayat Transaksi (Ubah & Hapus)',
+    desc: 'Semua catatan muncul di daftar Transaksi Terbaru. Salah ketik nominal? Klik ikon pensil untuk mengubah, atau ikon tempat sampah untuk menghapus (tersedia tombol Urungkan jika tidak sengaja terhapus).',
   },
   {
     id: 'budget',
     tab: 'home',
     selector: '[data-tour="budget-card"]',
-    title: 'Pasang Batas Anggaran Bulan Ini',
-    desc: 'Klik "+ Tambah" untuk atur batas belanja per kategori (Makan, Jajan, dll). Bar progres otomatis naik setiap kali kamu mencatat pengeluaran.',
+    title: 'Anggaran Bulan Ini (Batas Belanja)',
+    desc: 'Klik "+ Tambah" untuk memasang batas belanja bulanan per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres otomatis terisi setiap kamu mencatat pengeluaran di kategori itu.',
   },
   {
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
-    title: 'Lihat Grafik & Ekspor Excel/CSV',
-    desc: 'Pantau uang masuk vs keluar, cek kategori pengeluaran terbesar lewat grafik donat, dan unduh rekapnya ke Excel (.xlsx) atau CSV kapan saja.',
+    title: 'Laporan Keuangan, Grafik & Ekspor',
+    desc: 'Pantau total uang masuk, keluar, dan selisih bersih di tab Laporan. Lihat grafik donat pengeluaran terbesar per kategori, lalu unduh rekap lengkap ke format CSV atau Excel (.xlsx).',
   },
   {
-    id: 'goals-notif',
+    id: 'goals',
     tab: 'goals',
     selector: '[data-tour="goals-section"]',
-    title: 'Target Tabungan, Utang & Notifikasi',
-    desc: 'Bikin target nabung (liburan/wishlist), catat utang-piutang teman biar gak lupa, dan aktifkan pengingat harian lewat ikon Lonceng di kanan atas!',
+    title: 'Target Tabungan & Utang/Piutang',
+    desc: 'Buat target nabung (liburan, wishlist, belanja impian) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan tanggal jatuh tempo dan tombol tanda Lunas.',
+  },
+  {
+    id: 'header-menu',
+    tab: 'home',
+    selector: '[data-tour="header-actions"]',
+    title: 'Pengingat Harian, Akun & Keluar',
+    desc: 'Gunakan 3 tombol kanan atas: ikon "?" untuk putar ulang panduan, Lonceng untuk aktifkan pengingat harian (suara/TTS), dan Profil untuk ubah data, custom nama dompet, serta tombol Keluar Akun.',
   },
 ];
 
@@ -87,7 +114,7 @@ interface SpotlightRect {
   height: number;
 }
 
-const AUTO_ADVANCE_MS = 6500;
+const AUTO_READ_SECONDS = 8;
 
 function findVisibleTarget(selector: string): HTMLElement | null {
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
@@ -192,6 +219,29 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
         </div>
       )}
 
+      {stepId === 'transactions' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-sky-100 px-2 py-1">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-[#1E3A5F] truncate">Makan Siang</p>
+              <p className="text-[8.5px] text-slate-400">Makan • Hari ini</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10.5px] font-extrabold text-rose-600 tabular-nums">-Rp 25rb</span>
+              <span className="p-1 rounded-md bg-[#EBF5FF] text-[#0369A1]">
+                <Pencil className="w-2.5 h-2.5" />
+              </span>
+              <span className="p-1 rounded-md bg-[#FFF0F6] text-pink-600">
+                <Trash2 className="w-2.5 h-2.5" />
+              </span>
+            </div>
+          </div>
+          <p className="text-[8.5px] font-semibold text-slate-500 text-center">
+            Salah hapus? Tenang, muncul tombol Urungkan otomatis.
+          </p>
+        </div>
+      )}
+
       {stepId === 'budget' && (
         <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
           {[
@@ -226,13 +276,13 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
               <p className="text-slate-400">Otomatis dari transaksi</p>
             </div>
             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FFB7D5]/70 text-[#1E3A5F] font-bold text-[8.5px] shrink-0">
-              <Download className="w-2.5 h-2.5" /> Excel
+              <Download className="w-2.5 h-2.5" /> Excel / CSV
             </span>
           </div>
         </div>
       )}
 
-      {stepId === 'goals-notif' && (
+      {stepId === 'goals' && (
         <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
           <div className="flex items-center justify-between text-[9.5px]">
             <span className="inline-flex items-center gap-1 font-bold text-[#1E3A5F]">
@@ -247,9 +297,29 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
             <span className="inline-flex items-center gap-1 text-pink-600 font-semibold">
               <WalletIcon className="w-2.5 h-2.5" /> Piutang Dina: Rp 50rb
             </span>
-            <span className="inline-flex items-center gap-1 text-[#0369A1] font-bold bg-[#EBF5FF] px-1.5 py-0.5 rounded-full">
-              <Bell className="w-2.5 h-2.5" /> Pengingat Aktif
+            <span className="font-bold text-[#0369A1] bg-[#EBF5FF] px-1.5 py-0.5 rounded-full">
+              Tandai Lunas
             </span>
+          </div>
+        </div>
+      )}
+
+      {stepId === 'header-menu' && (
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="rounded-xl bg-[#FFF9E6] border border-amber-200 p-1.5 text-center">
+            <HelpCircle className="w-3.5 h-3.5 text-[#1E3A5F] mx-auto" />
+            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Panduan</p>
+          </div>
+          <div className="rounded-xl bg-[#EBF5FF] border border-[#B8E0F6] p-1.5 text-center">
+            <Bell className="w-3.5 h-3.5 text-[#1E3A5F] mx-auto" />
+            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Pengingat</p>
+          </div>
+          <div className="rounded-xl bg-[#FFF0F6] border border-[#FFB7D5] p-1.5 text-center">
+            <div className="flex items-center justify-center gap-1">
+              <UserIcon className="w-3.5 h-3.5 text-[#1E3A5F]" />
+              <LogOut className="w-3 h-3 text-[#DB2777]" />
+            </div>
+            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Akun & Keluar</p>
           </div>
         </div>
       )}
@@ -265,6 +335,7 @@ export function TutorialModal({
 }: TutorialModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(AUTO_READ_SECONDS);
   const [understood, setUnderstood] = useState(initialUnderstood);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
@@ -279,6 +350,41 @@ export function TutorialModal({
       onNavigateTab(current.tab);
     }
   }, [activeTab, current.tab, onNavigateTab]);
+
+  // Reset reading pause countdown whenever step changes or autoPlay starts
+  useEffect(() => {
+    setSecondsLeft(AUTO_READ_SECONDS);
+  }, [stepIndex, autoPlay]);
+
+  // Smooth 1-second reading-pause tick when autoPlay is active
+  useEffect(() => {
+    if (!autoPlay) return;
+    if (isLast) {
+      // Berhenti lembut di langkah terakhir supaya user sempat centang "Sudah mengerti"
+      const endTimer = window.setTimeout(() => {
+        setAutoPlay(false);
+      }, AUTO_READ_SECONDS * 1000);
+      const tickLast = window.setInterval(() => {
+        setSecondsLeft((prev) => (prev > 1 ? prev - 1 : 1));
+      }, 1000);
+      return () => {
+        window.clearTimeout(endTimer);
+        window.clearInterval(tickLast);
+      };
+    }
+
+    const tick = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setStepIndex((s) => Math.min(TOUR_STEPS.length - 1, s + 1));
+          return AUTO_READ_SECONDS;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(tick);
+  }, [autoPlay, isLast]);
 
   const measureTarget = useCallback(
     (shouldScroll: boolean) => {
@@ -306,7 +412,7 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const clampedHeight = Math.min(rect.height, window.innerHeight * 0.44);
+        const clampedHeight = Math.min(rect.height, window.innerHeight * 0.42);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
           left: Math.max(6, rect.left - pad),
@@ -340,19 +446,6 @@ export function TutorialModal({
     };
   }, [stepIndex, activeTab, measureTarget]);
 
-  // Optional auto-play timer that advances step automatically
-  useEffect(() => {
-    if (!autoPlay) return;
-    const timer = window.setTimeout(() => {
-      if (isLast) {
-        setAutoPlay(false);
-      } else {
-        setStepIndex((s) => s + 1);
-      }
-    }, AUTO_ADVANCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [autoPlay, stepIndex, isLast]);
-
   function handleClose() {
     onClose(understood);
   }
@@ -382,6 +475,10 @@ export function TutorialModal({
       : Math.max(220, viewportHeight - (spotlight.top + spotlight.height) - 24)
     : Math.round(viewportHeight * 0.72);
 
+  const autoProgressPct = Math.round(
+    ((AUTO_READ_SECONDS - secondsLeft + 1) / AUTO_READ_SECONDS) * 100,
+  );
+
   return (
     <div className="fixed inset-0 z-50 pointer-events-auto">
       {/* Dark Backdrop when no spotlight target is found yet */}
@@ -400,7 +497,11 @@ export function TutorialModal({
           }}
           className="fixed rounded-3xl border-[3px] border-[#FFB7D5] pointer-events-none transition-all duration-300 ease-out z-50"
         >
-          <span className="absolute -top-3 left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pink-400 text-white text-[10px] font-extrabold shadow-md whitespace-nowrap">
+          <span
+            className={`absolute left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pink-400 text-white text-[10px] font-extrabold shadow-md whitespace-nowrap ${
+              spotlight.top < 28 ? '-bottom-3' : '-top-3'
+            }`}
+          >
             Bagian ini
           </span>
         </div>
@@ -422,13 +523,30 @@ export function TutorialModal({
             if (diff < -36 && !isFirst) setStepIndex((s) => s - 1);
             setTouchStartX(null);
           }}
-          className="pointer-events-auto relative bg-white w-full max-w-md overflow-y-auto rounded-3xl p-3.5 sm:p-4 border-2 border-[#B8E0F6] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none space-y-2.5"
+          className="pointer-events-auto relative bg-white w-full max-w-md overflow-y-auto rounded-3xl p-3.5 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none space-y-2.5"
         >
-          {/* Top Bar: Step Counter, Auto-Play Toggle & Close */}
+          {/* Smooth Reading-Pause Progress Bar when Auto-Play is running */}
+          {autoPlay && (
+            <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
+              <div
+                className="h-full bg-pink-400 rounded-full transition-all duration-700 ease-linear"
+                style={{ width: `${Math.min(100, autoProgressPct)}%` }}
+              />
+            </div>
+          )}
+
+          {/* Top Bar: Step Counter, Auto-Play with Reading Pause & Close */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-extrabold text-[#0369A1] bg-[#EBF5FF] border border-[#B8E0F6] px-2.5 py-0.5 rounded-full shrink-0">
-              Panduan {stepIndex + 1}/{TOUR_STEPS.length}
-            </span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] px-2.5 py-0.5 rounded-full shrink-0">
+                Panduan {stepIndex + 1}/{TOUR_STEPS.length}
+              </span>
+              {autoPlay && (
+                <span className="text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-0.5 rounded-full whitespace-nowrap">
+                  Jeda baca {secondsLeft}d
+                </span>
+              )}
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -437,9 +555,9 @@ export function TutorialModal({
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
                   autoPlay
                     ? 'bg-pink-400 text-white border-pink-400'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-sky-50'
+                    : 'bg-slate-50 text-[#1E3A5F] border-slate-200 hover:bg-sky-50'
                 }`}
-                title="Putar panduan otomatis"
+                title="Putar panduan otomatis dengan jeda baca"
               >
                 {autoPlay ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                 <span>{autoPlay ? 'Jeda' : 'Otomatis'}</span>
@@ -506,7 +624,10 @@ export function TutorialModal({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => setStepIndex(idx)}
+                  onClick={() => {
+                    setStepIndex(idx);
+                    setSecondsLeft(AUTO_READ_SECONDS);
+                  }}
                   aria-label={`Langkah ${idx + 1}`}
                   className={`h-1.5 rounded-full transition-all ${
                     idx === stepIndex ? 'w-5 bg-pink-400' : 'w-1.5 bg-slate-200 hover:bg-sky-200'
