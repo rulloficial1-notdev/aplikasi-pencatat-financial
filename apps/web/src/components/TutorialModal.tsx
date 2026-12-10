@@ -546,7 +546,7 @@ export function TutorialModal({
         }
         const pad = 6;
         const maxSpotlightRatio =
-          current.id === 'how-to-record' || current.id === 'how-to-initial-balance' ? 0.56 : 0.34;
+          current.id === 'how-to-record' || current.id === 'how-to-initial-balance' ? 0.46 : 0.34;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
@@ -641,10 +641,10 @@ export function TutorialModal({
         </div>
       )}
 
-      {/* Guided Tour Popup Card: tampil full tanpa scroll internal */}
+      {/* Guided Tour Popup Card: selalu di bawah navbar atas & tampil full tanpa scroll */}
       <div
         className={`fixed inset-x-0 z-[60] flex justify-center px-3 sm:px-4 pointer-events-none transition-all duration-300 ${
-          placeCardAtTop ? 'top-3 sm:top-5' : 'bottom-3 sm:bottom-5'
+          placeCardAtTop ? 'top-[72px] sm:top-[76px]' : 'bottom-3 sm:bottom-5'
         }`}
       >
         <div
@@ -656,7 +656,7 @@ export function TutorialModal({
             if (diff < -36 && !isFirst) setStepIndex((s) => s - 1);
             setTouchStartX(null);
           }}
-          className="pointer-events-auto relative bg-white w-full max-w-md max-h-[calc(100vh-24px)] flex flex-col overflow-hidden rounded-3xl p-3 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
+          className="pointer-events-auto relative bg-white w-full max-w-md max-h-[calc(100vh-88px)] flex flex-col overflow-hidden rounded-3xl p-3 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
         >
           {/* Sticky Top Bar */}
           <div className="shrink-0 space-y-2 pb-2.5 mb-2.5 border-b border-sky-100">

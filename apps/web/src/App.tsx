@@ -2478,7 +2478,7 @@ export function App() {
           }}
           className={
             tourPreviewInitialBalance
-              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-4 sm:px-4 overflow-hidden'
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-[72px] px-3 sm:pt-[76px] sm:px-4 overflow-hidden'
               : 'fixed inset-x-0 md:left-60 top-16 bottom-[84px] md:bottom-0 z-40 bg-slate-900/35 flex items-center justify-center p-3 sm:p-4'
           }
         >
@@ -2514,7 +2514,7 @@ export function App() {
             }}
             className={`bg-white w-full max-w-sm overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] ${
               tourPreviewInitialBalance
-                ? 'max-h-[50vh] p-3.5 sm:p-4 space-y-2'
+                ? 'max-h-[42vh] p-3.5 sm:p-4 space-y-2'
                 : 'max-h-full p-4 sm:p-5 space-y-3'
             }`}
           >
@@ -2743,7 +2743,7 @@ export function App() {
           }}
           className={
             tourPreviewTxModal
-              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-4 sm:px-4 overflow-hidden'
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-[72px] px-3 sm:pt-[76px] sm:px-4 overflow-hidden'
               : 'fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto'
           }
         >
@@ -2753,7 +2753,7 @@ export function App() {
             onSubmit={handleSubmitModal}
             className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#B8E0F6] animate-[fadeInUp_0.25s_ease-out] ${
               tourPreviewTxModal
-                ? 'max-h-[52vh] p-3.5 sm:p-5 space-y-2'
+                ? 'max-h-[42vh] p-3.5 sm:p-5 space-y-2'
                 : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
             }`}
           >
