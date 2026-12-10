@@ -35,9 +35,32 @@ export function CloudflareTurnstileWidget({
   resetTrigger,
   onTokenChange,
 }: CloudflareTurnstileWidgetProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'verified' | 'error'>('loading');
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const avail = el.clientWidth;
+      if (avail > 0 && avail < 304) {
+        setScale(Math.max(0.76, (avail - 2) / 302));
+      } else {
+        setScale(1);
+      }
+    };
+    updateScale();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(updateScale);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
 
   useEffect(() => {
     if (!siteKey) return;
@@ -57,7 +80,7 @@ export function CloudflareTurnstileWidget({
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: 'light',
-        size: 'flexible',
+        size: 'normal',
         language: 'id',
         callback: (token: string) => {
           if (cancelled) return;
@@ -136,19 +159,21 @@ export function CloudflareTurnstileWidget({
     }
   }, [resetTrigger, onTokenChange]);
 
+  const scaledHeight = Math.ceil(66 * scale);
+
   return (
-    <div className="p-3 rounded-2xl bg-[#FFF9E6] border border-amber-200 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1E3A5F]">
-          <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-          Keamanan Cloudflare Turnstile
+    <div className="p-2.5 sm:p-3 rounded-2xl bg-[#FFF9E6] border-2 border-amber-200/90 space-y-2">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1E3A5F] min-w-0 truncate">
+          <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span className="truncate">Keamanan Cloudflare</span>
         </span>
         <span
-          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+          className={`shrink-0 text-[10px] font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${
             status === 'verified'
-              ? 'bg-emerald-100 text-emerald-700'
+              ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
               : status === 'error'
-                ? 'bg-rose-100 text-rose-700'
+                ? 'bg-rose-100 text-rose-700 border border-rose-200'
                 : 'bg-white text-slate-500 border border-amber-200'
           }`}
         >
@@ -161,7 +186,23 @@ export function CloudflareTurnstileWidget({
                 : 'Wajib Cek'}
         </span>
       </div>
-      <div ref={containerRef} className="w-full flex justify-center min-h-[65px] items-center overflow-hidden" />
+      <div
+        ref={wrapperRef}
+        className="w-full flex justify-center overflow-hidden"
+        style={{ height: `${scaledHeight}px` }}
+      >
+        <div
+          style={{
+            width: '300px',
+            height: '66px',
+            transform: `scale(${scale})`,
+            transformOrigin: 'top center',
+          }}
+          className="shrink-0 flex items-center justify-center rounded-xl overflow-hidden"
+        >
+          <div ref={containerRef} className="w-[300px] h-[65px] flex items-center justify-center" />
+        </div>
+      </div>
     </div>
   );
 }
