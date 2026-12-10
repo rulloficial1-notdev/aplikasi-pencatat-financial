@@ -1,7 +1,7 @@
+import { registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { isNativeCapacitor } from './notifications';
 import type { Transaction, Wallet } from '../types/finance';
-import { CatatankuExport } from './catatankuExportPlugin';
 
 export type ExportFormat = 'csv' | 'xlsx';
 
@@ -11,6 +11,16 @@ export interface ExportFileResult {
   displayPath?: string;
   error?: string;
 }
+
+interface CatatankuExportPluginInterface {
+  saveToDownloads(options: {
+    fileName: string;
+    mimeType: string;
+    base64Data: string;
+  }): Promise<{ saved: boolean; uri: string; displayPath: string }>;
+}
+
+const CatatankuExport = registerPlugin<CatatankuExportPluginInterface>('CatatankuExport');
 
 function buildTimestamp(): string {
   const now = new Date();

@@ -13,8 +13,6 @@ import type { Budget, DebtItem, SavingsGoal, Transaction, Wallet } from '../type
 export type UserFinanceSnapshot = RemoteFinanceState;
 
 const SCOPED_STORAGE_PREFIX = 'catatku_finance_state_v4_';
-const PENDING_SYNC_STORAGE_PREFIX = 'catatku_pending_sync_v1_';
-const REMOTE_SYNC_TIMEOUT_MS = 5000;
 
 export function createEmptyFinanceSnapshot(): UserFinanceSnapshot {
   return {
@@ -133,112 +131,16 @@ export function saveLocalFinanceSnapshot(
 ): boolean {
   try {
     localStorage.setItem(getScopedStorageKey(userId), JSON.stringify(state));
-  } catch {
-    return false;
-  }
-
-  try {
     // Keep legacy keys mirrored for backward compatibility with other components if any
     localStorage.setItem('catatku_wallets_v2', JSON.stringify(state.wallets));
     localStorage.setItem('catatku_transactions_v2', JSON.stringify(state.transactions));
     localStorage.setItem('catatku_budgets_v3', JSON.stringify(state.budgets));
     localStorage.setItem('catatku_goals_v3', JSON.stringify(state.goals));
     localStorage.setItem('catatku_debts_v3', JSON.stringify(state.debts));
-  } catch {
-    // The scoped snapshot above remains available after reload.
-  }
-
-  return true;
-}
-
-function getPendingSyncKey(userId: string): string {
-  return `${PENDING_SYNC_STORAGE_PREFIX}${userId}`;
-}
-
-function hasPendingFinanceSync(userId: string): boolean {
-  try {
-    return localStorage.getItem(getPendingSyncKey(userId)) === '1';
+    return true;
   } catch {
     return false;
   }
-}
-
-function markPendingFinanceSync(userId: string): void {
-  try {
-    localStorage.setItem(getPendingSyncKey(userId), '1');
-  } catch {
-    // The scoped snapshot is already stored locally; hydration can retry from it.
-  }
-}
-
-function clearPendingFinanceSync(userId: string): void {
-  try {
-    localStorage.removeItem(getPendingSyncKey(userId));
-  } catch {
-    // A stale pending marker is safe; the next hydration will retry.
-  }
-}
-
-async function withRemoteTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error(`${label} melewati batas waktu.`));
-    }, REMOTE_SYNC_TIMEOUT_MS);
-
-    promise.then(
-      (value) => {
-        clearTimeout(timeout);
-        resolve(value);
-      },
-      (err: unknown) => {
-        clearTimeout(timeout);
-        reject(err);
-      },
-    );
-  });
-}
-
-function toFirestoreSnapshot(state: UserFinanceSnapshot): UserFinanceSnapshot {
-  return {
-    ...state,
-    transactions: state.transactions.map((tx) => {
-      const remoteTx = { ...tx };
-      if (remoteTx.toWalletId === undefined) delete remoteTx.toWalletId;
-      if (remoteTx.note === undefined) delete remoteTx.note;
-      return remoteTx;
-    }),
-  };
-}
-
-async function pushFinanceSnapshotToRemote(
-  userId: string,
-  state: UserFinanceSnapshot,
-  apiOperation?: () => Promise<unknown>,
-): Promise<boolean> {
-  const remoteWrites: Promise<unknown>[] = [];
-
-  if (apiClient.isConfigured()) {
-    remoteWrites.push(
-      withRemoteTimeout(
-        Promise.resolve().then(() =>
-          apiOperation ? apiOperation() : apiClient.saveFinanceState(state),
-        ),
-        'Sinkronisasi API pencatatan',
-      ),
-    );
-  }
-
-  remoteWrites.push(
-    withRemoteTimeout(
-      Promise.resolve().then(() =>
-        setDoc(doc(db, 'user_finance', userId), toFirestoreSnapshot(state)),
-      ),
-      'Sinkronisasi Firestore pencatatan',
-    ),
-  );
-
-  const results = await Promise.allSettled(remoteWrites);
-  return results.every((result) => result.status === 'fulfilled');
 }
 
 function pickNewerSnapshot(
@@ -267,11 +169,10 @@ export async function hydrateFinanceSnapshot(
   let apiSnap: UserFinanceSnapshot | null = null;
   let firestoreSnap: UserFinanceSnapshot | null = null;
   let remoteError: string | undefined;
-  const pendingSync = hasPendingFinanceSync(userId);
 
   if (apiClient.isConfigured()) {
     try {
-      const res = await withRemoteTimeout(apiClient.getFinanceState(), 'Memuat API pencatatan');
+      const res = await apiClient.getFinanceState();
       if (res) {
         apiSnap = normalizeSnapshot(res);
       }
@@ -282,15 +183,14 @@ export async function hydrateFinanceSnapshot(
   }
 
   try {
-    const docSnap = await withRemoteTimeout(
-      getDoc(doc(db, 'user_finance', userId)),
-      'Memuat Firestore pencatatan',
-    );
+    const docSnap = await getDoc(doc(db, 'user_finance', userId));
     if (docSnap.exists()) {
       firestoreSnap = normalizeSnapshot(docSnap.data());
     }
   } catch {
-    remoteError ??= 'Gagal memuat sinkronisasi cloud. Menampilkan data terakhir di perangkat.';
+    if (!apiClient.isConfigured()) {
+      remoteError = 'Gagal memuat sinkronisasi cloud. Menampilkan data terakhir di perangkat.';
+    }
   }
 
   const bestRemote = pickNewerSnapshot(apiSnap, firestoreSnap);
@@ -313,18 +213,15 @@ export async function hydrateFinanceSnapshot(
 
   saveLocalFinanceSnapshot(userId, winner);
 
-  // Retry locally persisted changes when remote data is empty, older, or unavailable.
+  // If local had genuinely newer unsynced data while remote was empty/older, push it safely
   if (
-    (localHasRealData || pendingSync) &&
+    localHasRealData &&
     (!bestRemote || winner.updatedAt > bestRemote.updatedAt)
   ) {
-    const remoteSynced = await pushFinanceSnapshotToRemote(userId, winner);
-    if (remoteSynced) {
-      clearPendingFinanceSync(userId);
-    } else {
-      markPendingFinanceSync(userId);
-      remoteError ??= 'Pencatatan tersimpan lokal dan akan disinkronkan ulang.';
+    if (apiClient.isConfigured()) {
+      apiClient.saveFinanceState(winner).catch(() => {});
     }
+    setDoc(doc(db, 'user_finance', userId), winner).catch(() => {});
   }
 
   return { snapshot: winner, warning: remoteError };
@@ -340,20 +237,32 @@ export async function persistFinanceSnapshot(
     updatedAt: Date.now(),
   };
 
-  // Write locally first. Remote Firestore/API outages must never discard a user's entry.
-  const localSaved = saveLocalFinanceSnapshot(userId, nextState);
-  if (!localSaved) {
-    throw new Error('Gagal menyimpan pencatatan ke penyimpanan perangkat (memori penuh).');
+  if (userId) {
+    // 1. If Go/Rust API URL is configured, wait for API success BEFORE considering it saved
+    if (apiClient.isConfigured()) {
+      if (apiOperation) {
+        await apiOperation();
+      } else {
+        await apiClient.saveFinanceState(nextState);
+      }
+    }
+
+    // 2. Persist to Firestore for cross-reload & cross-device durability
+    try {
+      await setDoc(doc(db, 'user_finance', userId), nextState);
+    } catch {
+      if (!apiClient.isConfigured()) {
+        throw new Error(
+          'Gagal menyimpan pencatatan ke penyimpanan cloud. Periksa koneksi internet lalu coba lagi.',
+        );
+      }
+    }
   }
 
-  if (userId) {
-    markPendingFinanceSync(userId);
-    const remoteSynced = await pushFinanceSnapshotToRemote(userId, nextState, apiOperation);
-    if (remoteSynced) {
-      clearPendingFinanceSync(userId);
-    } else {
-      markPendingFinanceSync(userId);
-    }
+  // 3. Persist locally only after remote persistence succeeds (or directly in guest mode)
+  const localSaved = saveLocalFinanceSnapshot(userId, nextState);
+  if (!localSaved && !userId) {
+    throw new Error('Gagal menyimpan pencatatan ke penyimpanan perangkat (memori penuh).');
   }
 
   return nextState;
