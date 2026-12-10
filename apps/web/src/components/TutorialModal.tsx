@@ -370,6 +370,16 @@ export function TutorialModal({
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
 
+  // Tambahkan ruang scroll sementara di bawah halaman selama tur aktif
+  // agar elemen bagian bawah (seperti Transaksi Terbaru & Anggaran) selalu bisa naik ke atas layar
+  useEffect(() => {
+    const prevPadding = document.body.style.paddingBottom;
+    document.body.style.paddingBottom = '55vh';
+    return () => {
+      document.body.style.paddingBottom = prevPadding;
+    };
+  }, []);
+
   // Automatically switch app tab whenever the current step lives on another tab
   useEffect(() => {
     if (activeTab !== current.tab) {
@@ -438,7 +448,7 @@ export function TutorialModal({
       if (shouldScroll && !targetIsFixed) {
         const rectNow = target.getBoundingClientRect();
         const absoluteTop = rectNow.top + window.scrollY;
-        const desiredTop = Math.max(0, absoluteTop - 84);
+        const desiredTop = Math.max(0, absoluteTop - 74);
         window.scrollTo({ top: desiredTop, behavior: 'smooth' });
       }
 
@@ -449,7 +459,7 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.46 : 0.38;
+        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.40 : 0.32;
         const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
@@ -502,16 +512,10 @@ export function TutorialModal({
     }
   }
 
-  // Place card opposite the spotlight and cap its max-height so it NEVER overlaps the spotlight box
+  // Place card opposite the spotlight; render full without internal scrollbars
   const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
   const targetCenterY = spotlight ? spotlight.top + spotlight.height / 2 : viewportHeight * 0.25;
   const placeCardAtTop = spotlight ? targetCenterY > viewportHeight * 0.52 : false;
-
-  const availableHeight = spotlight
-    ? placeCardAtTop
-      ? Math.max(270, spotlight.top - 86)
-      : Math.max(270, viewportHeight - (spotlight.top + spotlight.height) - 20)
-    : Math.round(viewportHeight * 0.76);
 
   const autoProgressPct = Math.round(
     ((AUTO_READ_SECONDS - secondsLeft + 1) / AUTO_READ_SECONDS) * 100,
@@ -545,14 +549,13 @@ export function TutorialModal({
         </div>
       )}
 
-      {/* Guided Tour Popup Card: sticky header & sticky footer so buttons are ALWAYS visible */}
+      {/* Guided Tour Popup Card: tampil full tanpa scroll internal */}
       <div
         className={`fixed inset-x-0 z-[60] flex justify-center px-3 sm:px-4 pointer-events-none transition-all duration-300 ${
-          placeCardAtTop ? 'top-[72px] sm:top-6' : 'bottom-3 sm:bottom-5'
+          placeCardAtTop ? 'top-3 sm:top-5' : 'bottom-3 sm:bottom-5'
         }`}
       >
         <div
-          style={{ maxHeight: `${availableHeight}px` }}
           onTouchStart={(e) => setTouchStartX(e.touches[0].clientX)}
           onTouchEnd={(e) => {
             if (touchStartX === null) return;
@@ -561,7 +564,7 @@ export function TutorialModal({
             if (diff < -36 && !isFirst) setStepIndex((s) => s - 1);
             setTouchStartX(null);
           }}
-          className="pointer-events-auto relative bg-white w-full max-w-md flex flex-col overflow-hidden rounded-3xl p-3.5 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
+          className="pointer-events-auto relative bg-white w-full max-w-md max-h-[calc(100vh-24px)] flex flex-col overflow-hidden rounded-3xl p-3 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
         >
           {/* Sticky Top Bar */}
           <div className="shrink-0 space-y-2 pb-2">
