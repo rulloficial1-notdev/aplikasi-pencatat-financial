@@ -10,15 +10,15 @@ import {
 } from './notifications';
 import { CatatankuExport } from './catatankuExportPlugin';
 
-export const CURRENT_APP_VERSION_NAME = '2.0.2';
-export const CURRENT_APP_VERSION_CODE = 4;
+export const CURRENT_APP_VERSION_NAME = '2.0.3';
+export const CURRENT_APP_VERSION_CODE = 5;
 export const UPDATE_PROGRESS_NOTIF_ID = 950;
 
 const SKIPPED_VERSION_STORAGE_KEY = 'catatku_skipped_update_version_code_v1';
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
 const DEFAULT_APK_FALLBACK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.2/catatanku-id-v2.0.2.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.3/catatanku-id-v2.0.3.apk';
 
 export interface AppVersionInfo {
   versionName: string;
@@ -342,22 +342,8 @@ export async function startBackgroundApkDownload(
     return;
   }
 
-  // Request notification & storage permissions cleanly before downloading
+  // Request notification permission only (native downloader writes to app cache + MediaStore without legacy storage permission)
   await LocalNotifications.requestPermissions().catch(() => {});
-  const storagePerm = await Filesystem.requestPermissions().catch(() => ({
-    publicStorage: 'granted' as const,
-  }));
-  if (storagePerm.publicStorage === 'denied') {
-    onProgress({
-      status: 'error',
-      percent: 0,
-      downloadedBytes: 0,
-      totalBytes: 0,
-      error:
-        'Izin penyimpanan ditolak. Aktifkan izin Penyimpanan di Pengaturan Aplikasi Android lalu coba lagi.',
-    });
-    return;
-  }
 
   // Primary path: Native background downloader with live notification progress bar & auto-installer
   try {
@@ -379,12 +365,30 @@ export async function startBackgroundApkDownload(
       versionName: release.versionName,
     });
     return;
-  } catch {
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : '';
+    if (errMsg.toLowerCase().includes('sedang berjalan')) {
+      return;
+    }
     activeProgressHandle?.remove().catch(() => {});
     activeProgressHandle = null;
   }
 
-  // Fallback path: JS stream download + single LocalNotifications ID + @capacitor/filesystem
+  // Fallback path (if native plugin is unavailable): JS stream download + single LocalNotifications ID + @capacitor/filesystem
+  const storagePerm = await Filesystem.requestPermissions().catch(() => ({
+    publicStorage: 'granted' as const,
+  }));
+  if (storagePerm.publicStorage === 'denied') {
+    onProgress({
+      status: 'error',
+      percent: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      error:
+        'Izin penyimpanan ditolak. Aktifkan izin Penyimpanan di Pengaturan Aplikasi Android lalu coba lagi.',
+    });
+    return;
+  }
   jsAbortController = new AbortController();
   try {
     onProgress({

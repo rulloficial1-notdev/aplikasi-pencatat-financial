@@ -4,21 +4,18 @@ import {
   CheckCircle2,
   Download,
   RefreshCw,
-  SkipForward,
-  X,
 } from 'lucide-react';
 import {
   CURRENT_APP_VERSION_CODE,
   CURRENT_APP_VERSION_NAME,
-  cancelBackgroundApkDownload,
   checkForAppUpdate,
   installDownloadedApk,
-  skipUpdateVersionCode,
   startBackgroundApkDownload,
   type AppVersionInfo,
   type DownloadProgressState,
   type ReleaseUpdateInfo,
 } from '../lib/appUpdater';
+import { isNativeCapacitor } from '../lib/notifications';
 import { CatAvatarSvg } from './PastelIllustrations';
 
 export const APP_VERSION = CURRENT_APP_VERSION_NAME;
@@ -36,7 +33,6 @@ export function UpdateCheckerModal() {
   });
   const [latest, setLatest] = useState<ReleaseUpdateInfo | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [minimized, setMinimized] = useState(false);
   const [downloadState, setDownloadState] = useState<DownloadProgressState>({
     status: 'idle',
     percent: 0,
@@ -49,6 +45,9 @@ export function UpdateCheckerModal() {
   const checkingRef = useRef<boolean>(false);
 
   const runVersionCheck = useCallback(async (force = false) => {
+    // Popup update APK wajib hanya untuk aplikasi Android native (bukan browser web)
+    if (!isNativeCapacitor()) return;
+
     const now = Date.now();
     if (checkingRef.current) return;
     if (!force && now - lastCheckAtRef.current < 180_000) return;
@@ -56,7 +55,7 @@ export function UpdateCheckerModal() {
     checkingRef.current = true;
     lastCheckAtRef.current = now;
     try {
-      const res = await checkForAppUpdate();
+      const res = await checkForAppUpdate({ ignoreSkipped: true });
       setInstalled(res.installed);
       if (res.updateAvailable && res.latest) {
         setLatest(res.latest);
@@ -108,17 +107,6 @@ export function UpdateCheckerModal() {
     });
   };
 
-  const handleCancelDownload = async () => {
-    await cancelBackgroundApkDownload();
-    setDownloadState({
-      status: 'cancelled',
-      percent: 0,
-      downloadedBytes: 0,
-      totalBytes: 0,
-      error: 'Unduhan dibatalkan.',
-    });
-  };
-
   const handleInstallNow = async () => {
     try {
       const res = await installDownloadedApk(downloadState.localPath);
@@ -136,57 +124,6 @@ export function UpdateCheckerModal() {
     }
   };
 
-  const handleSkipVersion = () => {
-    if (latest) {
-      skipUpdateVersionCode(latest.versionCode);
-    }
-    setModalOpen(false);
-    setMinimized(false);
-  };
-
-  const handleLater = () => {
-    if (downloadState.status === 'downloading') {
-      setMinimized(true);
-      setModalOpen(false);
-    } else {
-      setModalOpen(false);
-    }
-  };
-
-  // Compact floating pill when downloading or finished in background
-  if (!modalOpen && latest && (minimized || downloadState.status === 'downloading' || downloadState.status === 'completed')) {
-    const isDone = downloadState.status === 'completed';
-    return (
-      <div className="fixed bottom-20 left-3 right-3 z-50 flex justify-center pointer-events-none">
-        <button
-          type="button"
-          onClick={() => {
-            setMinimized(false);
-            setModalOpen(true);
-          }}
-          className="pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFF9E6] text-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] max-w-sm w-full"
-        >
-          <div className="w-8 h-8 rounded-xl bg-[#B8E0F6] border-2 border-[#1E3A5F] flex items-center justify-center shrink-0">
-            {isDone ? <CheckCircle2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-          </div>
-          <div className="min-w-0 flex-1 text-left">
-            <p className="text-xs font-extrabold truncate">
-              {isDone
-                ? 'Unduhan Selesai — Ketuk untuk Memasang'
-                : `Mengunduh Catatanku ID v${latest.versionName} (${downloadState.percent}%)`}
-            </p>
-            <div className="w-full h-1.5 rounded-full bg-white border border-[#1E3A5F] mt-1 overflow-hidden">
-              <div
-                className="h-full bg-[#FFB7D5] transition-all"
-                style={{ width: `${isDone ? 100 : downloadState.percent}%` }}
-              />
-            </div>
-          </div>
-        </button>
-      </div>
-    );
-  }
-
   if (!modalOpen || !latest) return null;
 
   const isDownloading = downloadState.status === 'downloading';
@@ -194,31 +131,24 @@ export function UpdateCheckerModal() {
   const isError = downloadState.status === 'error' || downloadState.status === 'cancelled';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E3A5F]/45 px-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E3A5F]/55 backdrop-blur-[2px] px-4">
       <div className="relative w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] bg-white p-5 shadow-[0_6px_0_#1E3A5F]">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-12 h-12 rounded-2xl border-2 border-[#1E3A5F] bg-[#B8E0F6] p-1 flex items-center justify-center shrink-0">
-              <CatAvatarSvg mood="happy" />
-            </div>
-            <div>
-              <span className="inline-block px-2 py-0.5 rounded-full bg-[#FFB7D5] border border-[#1E3A5F] text-[10px] font-extrabold text-[#1E3A5F]">
-                Pembaruan Tersedia
-              </span>
-              <h3 className="text-base font-extrabold text-[#1E3A5F] mt-0.5">
-                Catatanku ID v{latest.versionName}
-              </h3>
-            </div>
+        {/* Header (tanpa tombol tutup karena pembaruan wajib) */}
+        <div className="flex items-start gap-2.5">
+          <div className="w-12 h-12 rounded-2xl border-2 border-[#1E3A5F] bg-[#B8E0F6] p-1 flex items-center justify-center shrink-0">
+            <CatAvatarSvg mood="happy" />
           </div>
-          <button
-            type="button"
-            onClick={handleLater}
-            aria-label="Tutup popup update"
-            className="p-1.5 rounded-xl bg-[#FFF9E6] border-2 border-[#1E3A5F] text-[#1E3A5F]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div>
+            <span className="inline-block px-2 py-0.5 rounded-full bg-[#FFB7D5] border border-[#1E3A5F] text-[10px] font-extrabold text-[#1E3A5F]">
+              Pembaruan Wajib
+            </span>
+            <h3 className="text-base font-extrabold text-[#1E3A5F] mt-0.5">
+              Catatanku ID v{latest.versionName}
+            </h3>
+            <p className="text-[11px] font-medium text-[#1E3A5F]/75 mt-0.5">
+              Perbarui aplikasi untuk melanjutkan pencatatan dengan lancar.
+            </p>
+          </div>
         </div>
 
         {/* Version Comparison */}
@@ -265,7 +195,7 @@ export function UpdateCheckerModal() {
             <div className="flex items-center justify-between text-xs font-extrabold text-[#1E3A5F]">
               <span className="inline-flex items-center gap-1.5">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                Mengunduh di Latar Belakang
+                Mengunduh Pembaruan...
               </span>
               <span className="tabular-nums">{downloadState.percent}%</span>
             </div>
@@ -280,23 +210,7 @@ export function UpdateCheckerModal() {
                 {formatBytes(downloadState.downloadedBytes)}
                 {downloadState.totalBytes > 0 ? ` / ${formatBytes(downloadState.totalBytes)}` : ''}
               </span>
-              <span>{downloadState.displayPath || `Download/${latest.fileName}`}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleLater}
-                className="py-2 rounded-xl bg-white border-2 border-[#1E3A5F] text-[11px] font-extrabold text-[#1E3A5F]"
-              >
-                Sembunyikan
-              </button>
-              <button
-                type="button"
-                onClick={handleCancelDownload}
-                className="py-2 rounded-xl bg-[#FFB7D5] border-2 border-[#1E3A5F] text-[11px] font-extrabold text-[#1E3A5F]"
-              >
-                Batalkan
-              </button>
+              <span>Cek progres di notifikasi HP</span>
             </div>
           </div>
         )}
@@ -306,7 +220,7 @@ export function UpdateCheckerModal() {
           <div className="mt-3.5 rounded-2xl border-2 border-[#1E3A5F] bg-[#EBF5FF] p-3 space-y-2">
             <div className="flex items-center gap-2 text-xs font-extrabold text-[#1E3A5F]">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Unduhan Selesai — Ketuk untuk Memasang</span>
+              <span>Unduhan Selesai — Siap Dipasang</span>
             </div>
             <p className="text-[11px] text-[#1E3A5F]/80">
               File tersimpan di <span className="font-bold">{downloadState.displayPath || `Download/${latest.fileName}`}</span>.
@@ -334,37 +248,17 @@ export function UpdateCheckerModal() {
           </div>
         )}
 
-        {/* Primary Action Buttons */}
-        {!isDownloading && (
-          <div className="mt-4 space-y-2">
-            {!isCompleted && (
-              <button
-                type="button"
-                onClick={handleStartBackgroundDownload}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFB7D5] px-4 py-2.5 text-xs font-extrabold text-[#1E3A5F] shadow-[0_3px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none transition-all"
-              >
-                <Download className="w-4 h-4" />
-                <span>Unduh di Latar Belakang</span>
-              </button>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleLater}
-                className="rounded-2xl border-2 border-[#1E3A5F] bg-white px-3 py-2 text-xs font-bold text-[#1E3A5F]"
-              >
-                Nanti
-              </button>
-              <button
-                type="button"
-                onClick={handleSkipVersion}
-                className="inline-flex items-center justify-center gap-1 rounded-2xl border-2 border-[#1E3A5F] bg-[#EBF5FF] px-3 py-2 text-xs font-bold text-[#1E3A5F]"
-              >
-                <SkipForward className="w-3.5 h-3.5" />
-                <span>Lewati Versi Ini</span>
-              </button>
-            </div>
+        {/* Primary Action Button (wajib update — tanpa tombol Nanti/Lewati) */}
+        {!isDownloading && !isCompleted && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleStartBackgroundDownload}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFB7D5] px-4 py-3 text-xs font-extrabold text-[#1E3A5F] shadow-[0_3px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none transition-all"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isError ? 'Coba Unduh Lagi' : 'Update Sekarang'}</span>
+            </button>
           </div>
         )}
       </div>

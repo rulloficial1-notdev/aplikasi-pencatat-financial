@@ -50,7 +50,7 @@ public class CatatankuExportPlugin extends Plugin {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? info.getLongVersionCode()
                     : info.versionCode;
-            String versionName = info.versionName != null ? info.versionName : "2.0.0";
+            String versionName = info.versionName != null ? info.versionName : "2.0.3";
 
             JSObject ret = new JSObject();
             ret.put("versionName", versionName);
@@ -58,8 +58,8 @@ public class CatatankuExportPlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception err) {
             JSObject ret = new JSObject();
-            ret.put("versionName", "2.0.0");
-            ret.put("versionCode", 2);
+            ret.put("versionName", "2.0.3");
+            ret.put("versionCode", 5);
             call.resolve(ret);
         }
     }
@@ -229,15 +229,22 @@ public class CatatankuExportPlugin extends Plugin {
                     out.flush();
                 }
 
-                // Copy completed APK to public Download/ folder
-                copyFileToPublicDownloads(appContext, localApkFile, fileName, APK_MIME_TYPE);
+                // Best-effort copy of completed APK to public Download/ folder (never block install from cacheDir)
+                boolean copiedToDownloads = false;
+                try {
+                    copyFileToPublicDownloads(appContext, localApkFile, fileName, APK_MIME_TYPE);
+                    copiedToDownloads = true;
+                } catch (Exception ignored) {
+                    // APK remains safely available in app cacheDir for FileProvider installer
+                }
                 lastDownloadedApkPath = localApkFile.getAbsolutePath();
+                String savedLocation = copiedToDownloads ? "Download/" + fileName : "Penyimpanan aplikasi";
 
                 showCompletedNotification(
                     appContext,
                     localApkFile,
                     "Unduhan Selesai — Ketuk untuk Memasang",
-                    fileName + " tersimpan di Download/"
+                    copiedToDownloads ? fileName + " tersimpan di Download/" : fileName + " siap dipasang"
                 );
 
                 emitDownloadEvent(
@@ -245,7 +252,7 @@ public class CatatankuExportPlugin extends Plugin {
                     100,
                     downloadedBytes,
                     totalBytes > 0 ? totalBytes : downloadedBytes,
-                    "Download/" + fileName,
+                    savedLocation,
                     localApkFile.getAbsolutePath(),
                     null
                 );

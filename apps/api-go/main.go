@@ -332,21 +332,21 @@ func main() {
 		}
 		versionName := strings.TrimSpace(os.Getenv("APP_LATEST_VERSION_NAME"))
 		if versionName == "" {
-			versionName = "2.0.2"
+			versionName = "2.0.3"
 		}
 		apkURL := strings.TrimSpace(os.Getenv("APP_LATEST_APK_URL"))
 		if apkURL == "" {
-			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.2.apk"
+			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.3.apk"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"versionName": versionName,
-			"versionCode": 4,
+			"versionCode": 5,
 			"tagName":     "v" + versionName,
 			"apkUrl":      apkURL,
 			"changelog": []string{
+				"Popup pembaruan wajib (tanpa tombol Nanti/Lewati) khusus aplikasi Android.",
+				"Perbaikan unduhan APK latar belakang dengan progres bar notifikasi langsung di aplikasi.",
 				"Perbaikan penyimpanan pencatatan (local-first & sanitasi data Firestore bebas undefined).",
-				"Deteksi pembaruan otomatis dengan unduhan latar belakang dan progres notifikasi.",
-				"Ekspor laporan CSV dan Excel (.xlsx) langsung ke folder Download Android.",
 			},
 		})
 	})
