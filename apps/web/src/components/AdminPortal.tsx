@@ -10,7 +10,8 @@ import {
   query,
   updateDoc,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { auth, db } from '../lib/firebase';
 import {
   Activity,
   AlertTriangle,
@@ -147,8 +148,8 @@ interface AdminCachedSnapshot {
 }
 
 const ADMIN_AUTH_SALT = 'catatanku-admin-v2-salt::';
-const ADMIN_PASSWORD_SHA256 =
-  '9062ad7634383a6e4306e6b59500d36ad3c2b1c07e710f84d275818a7fe9cc33';
+const ADMIN_EMAIL_SHA256 =
+  '14574d3c9c75cb2fa3082707bfd08d5128bcdada81f9927342cb36adb5242813';
 const ADMIN_LOCK_STORAGE_KEY = 'catatku_admin_lock_v1';
 const ADMIN_SNAPSHOT_CACHE_KEY = 'catatku_admin_snapshot_cache_v1';
 const ADMIN_CACHE_TTL_MS = 10 * 60 * 1000; // 10 menit — hemat kuota Firestore
@@ -521,7 +522,9 @@ export function AdminPortal() {
       }
 
       const nextUsers: AdminUserItem[] = usersSnap
-        ? usersSnap.docs.map((d) => {
+        ? usersSnap.docs
+            .filter((d) => (d.data() as Record<string, unknown>).role !== 'admin')
+            .map((d) => {
             const data = d.data() as Record<string, unknown>;
             const fin = financeByUid.get(d.id);
             const wallets = fin?.wallets ?? (Array.isArray(data.wallets) ? (data.wallets as Wallet[]) : []);
@@ -725,11 +728,13 @@ export function AdminPortal() {
 
     setVerifyingLogin(true);
     try {
-      const digest = await sha256Hex(`${ADMIN_AUTH_SALT}${password}`);
-      if (digest !== ADMIN_PASSWORD_SHA256) {
+      const emailDigest = await sha256Hex(`${ADMIN_AUTH_SALT}${trimmedEmail.toLowerCase()}`);
+      if (emailDigest !== ADMIN_EMAIL_SHA256) {
         registerFailedAdminAttempt('Email atau kata sandi admin salah.');
         return;
       }
+
+      await signInWithEmailAndPassword(auth, trimmedEmail, password);
 
       const reset = { attempts: 0, lockedUntil: 0 };
       setLockState(reset);
@@ -740,16 +745,30 @@ export function AdminPortal() {
         // Ignore
       }
       sessionStorage.setItem('catatku_admin_session', 'active');
-      void logAdminAuditAction('Admin Login', 'Masuk ke Dashboard Admin (CAPTCHA terverifikasi)');
+      void logAdminAuditAction(
+        'Admin Login',
+        'Masuk ke Dashboard Admin (Firebase Auth + CAPTCHA terverifikasi)',
+      );
       setEmail('');
       setPassword('');
       setCaptchaInput('');
       setTurnstileToken(null);
       setAdminAuthed(true);
       setSuccessMsg('Verifikasi berhasil! Selamat datang di Dashboard Admin.');
-    } catch {
-      setErrorMsg('Gagal memverifikasi keamanan browser. Coba refresh halaman.');
-      refreshCaptcha();
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/too-many-requests') {
+        setErrorMsg('Firebase membatasi percobaan login sementara. Tunggu beberapa menit lalu coba lagi.');
+        refreshCaptcha();
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg('Gagal terhubung ke server Firebase. Periksa koneksi internet kamu.');
+        refreshCaptcha();
+      } else {
+        registerFailedAdminAttempt('Email atau kata sandi admin salah.');
+      }
     } finally {
       setVerifyingLogin(false);
     }
@@ -1175,6 +1194,7 @@ export function AdminPortal() {
                     description: 'Sesi admin akan diakhiri dan diarahkan ke halaman login.',
                     onConfirm: () => {
                       sessionStorage.removeItem('catatku_admin_session');
+                      void signOut(auth).catch(() => {});
                       setAdminAuthed(false);
                       setConfirmState(null);
                     },
