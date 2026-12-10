@@ -49,26 +49,26 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatanku-id-v2.0.1.apk
+          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatanku-id-v2.0.2.apk
           cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.1
-          name: Catatanku ID v2.0.1
+          tag_name: v2.0.2
+          name: Catatanku ID v2.0.2
           body: |
-            Pembaruan Catatanku ID v2.0.1 [versionCode:3]
+            Pembaruan Catatanku ID v2.0.2 [versionCode:4]
+            - Perbaikan penyimpanan pencatatan (local-first & sanitasi data Firestore bebas undefined)
             - Deteksi pembaruan otomatis dengan unduhan latar belakang dan progres notifikasi
             - Ekspor laporan CSV dan Excel (.xlsx) langsung ke folder Download Android
-            - Perbaikan penyimpanan pencatatan persisten lintas reload & perangkat
             - Ikon notifikasi monokrom Catatanku ID (ic_stat_catatanku) dan suara custom/TTS
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.1.apk
+            catatanku-id-v2.0.2.apk
             catatan-id.apk
 
-      - name: Mark v2.0.1 as Latest Release
+      - name: Mark v2.0.2 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.1 --latest
+        run: gh release edit v2.0.2 --latest

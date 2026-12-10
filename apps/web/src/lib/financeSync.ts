@@ -198,16 +198,24 @@ async function withRemoteTimeout<T>(promise: Promise<T>, label: string): Promise
   });
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        cleaned[key] = stripUndefinedDeep(val);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 function toFirestoreSnapshot(state: UserFinanceSnapshot): UserFinanceSnapshot {
-  return {
-    ...state,
-    transactions: state.transactions.map((tx) => {
-      const remoteTx = { ...tx };
-      if (remoteTx.toWalletId === undefined) delete remoteTx.toWalletId;
-      if (remoteTx.note === undefined) delete remoteTx.note;
-      return remoteTx;
-    }),
-  };
+  return stripUndefinedDeep(state);
 }
 
 async function pushFinanceSnapshotToRemote(
@@ -238,6 +246,11 @@ async function pushFinanceSnapshotToRemote(
   );
 
   const results = await Promise.allSettled(remoteWrites);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.warn('[CatatankuSync] Remote sync failed:', result.reason);
+    }
+  }
   return results.every((result) => result.status === 'fulfilled');
 }
 

@@ -332,21 +332,21 @@ func main() {
 		}
 		versionName := strings.TrimSpace(os.Getenv("APP_LATEST_VERSION_NAME"))
 		if versionName == "" {
-			versionName = "2.0.1"
+			versionName = "2.0.2"
 		}
 		apkURL := strings.TrimSpace(os.Getenv("APP_LATEST_APK_URL"))
 		if apkURL == "" {
-			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.1.apk"
+			apkURL = "https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/latest/download/catatanku-id-v2.0.2.apk"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"versionName": versionName,
-			"versionCode": 3,
+			"versionCode": 4,
 			"tagName":     "v" + versionName,
 			"apkUrl":      apkURL,
 			"changelog": []string{
+				"Perbaikan penyimpanan pencatatan (local-first & sanitasi data Firestore bebas undefined).",
 				"Deteksi pembaruan otomatis dengan unduhan latar belakang dan progres notifikasi.",
 				"Ekspor laporan CSV dan Excel (.xlsx) langsung ke folder Download Android.",
-				"Perbaikan penyimpanan pencatatan persisten, ikon notifikasi, dan suara TTS/custom.",
 			},
 		})
 	})
