@@ -56,63 +56,63 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'home',
     selector: '[data-tour="balance-card"]',
     title: 'Total Saldo, Pemasukan & Pengeluaran',
-    desc: 'Total Saldo Kamu adalah gabungan catatan seluruh dompet (bukan rekening bank asli). Setiap catat uang masuk (+) saldo bertambah, setiap jajan (-) saldo berkurang otomatis.',
+    desc: 'Total Saldo adalah gabungan catatan dompetmu (bukan rekening bank asli). Pemasukan (+) menambah saldo dan pengeluaran (-) menguranginya otomatis.',
   },
   {
     id: 'wallets',
     tab: 'wallets',
     selector: '[data-tour="wallets-section"]',
     title: 'Dompet Saya, Saldo Awal & Transfer',
-    desc: 'Tekan "Sesuaikan" pada BCA, GoPay, atau Tunai untuk mengisi saldo awal agar tidak minus. Gunakan "Transfer" saat pindah uang antar dompet, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
+    desc: 'Klik "Sesuaikan" pada BCA, GoPay, atau Tunai untuk isi saldo awal agar tidak minus. Gunakan "Transfer" untuk pindah saldo, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
   },
   {
     id: 'quick-add',
     tab: 'home',
     selector: '[data-tour="add-tx-btn"]',
     title: 'Tekan Tombol + Untuk Mencatat',
-    desc: 'Habis makan, beli kopi, belanja, atau dapat transferan? Tekan tombol + ini kapan saja untuk membuka formulir pencatatan, atau pakai pintasan Catat Cepat (1x Tap) di Beranda.',
+    desc: 'Habis makan, beli kopi, atau dapat transferan? Tekan tombol + ini untuk mencatat cepat, atau pakai pintasan Catat Cepat (1x Tap) di Beranda.',
   },
   {
     id: 'how-to-record',
     tab: 'home',
     selector: '[data-tour="tx-modal-form"]',
     title: 'Cara Mengisi Catatan Transaksi',
-    desc: 'Begini tampilan form saat tombol + ditekan! Pilih Pengeluaran, Pemasukan, atau Transfer, pilih kategori & isi nominal, tentukan dompet serta tanggal, lalu klik Simpan Transaksi.',
+    desc: 'Begini form saat tombol + ditekan: pilih Pengeluaran/Pemasukan/Transfer, pilih kategori & nominal, tentukan dompet, lalu klik Simpan Transaksi.',
   },
   {
     id: 'transactions',
     tab: 'home',
     selector: '[data-tour="transactions-card"]',
     title: 'Riwayat Transaksi (Ubah & Hapus)',
-    desc: 'Semua catatan muncul di Transaksi Terbaru. Salah ketik? Klik ikon pensil untuk ubah, atau ikon sampah untuk hapus (ada tombol Urungkan jika kepencet).',
+    desc: 'Semua catatan tampil di Transaksi Terbaru. Klik ikon pensil untuk ubah atau ikon sampah untuk hapus (ada tombol Urungkan jika kepencet).',
   },
   {
     id: 'budget',
     tab: 'home',
     selector: '[data-tour="budget-card"]',
     title: 'Anggaran Bulan Ini (Batas Belanja)',
-    desc: 'Klik "+ Tambah" untuk pasang batas belanja per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres otomatis naik saat kamu mencatat pengeluaran.',
+    desc: 'Klik "+ Tambah" untuk atur batas belanja per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres naik otomatis tiap kamu mencatat.',
   },
   {
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
     title: 'Laporan Keuangan, Grafik & Ekspor',
-    desc: 'Pantau total uang masuk, keluar, dan selisih bersih di tab Laporan. Lihat grafik donat pengeluaran terbesar per kategori, lalu unduh rekap ke CSV atau Excel (.xlsx).',
+    desc: 'Pantau uang masuk, keluar, selisih bersih, dan grafik kategori pengeluaran terbesar. Kamu juga bisa unduh rekapnya ke CSV atau Excel (.xlsx).',
   },
   {
     id: 'goals',
     tab: 'goals',
     selector: '[data-tour="goals-section"]',
     title: 'Target Tabungan & Utang/Piutang',
-    desc: 'Buat target nabung (liburan, wishlist, skincare) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan jatuh tempo dan tombol tanda Lunas.',
+    desc: 'Buat target nabung (liburan/wishlist) lalu klik "Setor" kapan saja. Catat juga utang atau piutang teman lengkap dengan jatuh tempo & tanda Lunas.',
   },
   {
     id: 'header-menu',
     tab: 'home',
     selector: '[data-tour="header-actions"]',
     title: 'Pengingat, Akun & Selesai Panduan',
-    desc: 'Ikon "?" untuk putar ulang panduan, Lonceng untuk pengingat harian (suara/TTS), dan Profil untuk ubah nama, dompet, serta Keluar Akun. Sudah paham? Centang kotak di bawah ya!',
+    desc: 'Ikon "?" untuk putar panduan, Lonceng untuk pengingat harian (suara/TTS), dan Profil untuk pengaturan dompet & Keluar Akun. Sudah paham? Centang di bawah ya!',
   },
 ];
 
@@ -567,7 +567,7 @@ export function TutorialModal({
           className="pointer-events-auto relative bg-white w-full max-w-md max-h-[calc(100vh-24px)] flex flex-col overflow-hidden rounded-3xl p-3 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
         >
           {/* Sticky Top Bar */}
-          <div className="shrink-0 space-y-2 pb-2">
+          <div className="shrink-0 space-y-2 pb-2.5 mb-2.5 border-b border-sky-100">
             {autoPlay && (
               <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
                 <div
@@ -579,12 +579,12 @@ export function TutorialModal({
 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] px-2.5 py-0.5 rounded-full shrink-0">
+                <span className="inline-flex items-center h-7 px-2.5 rounded-full text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] shrink-0">
                   Panduan {stepIndex + 1}/{TOUR_STEPS.length}
                 </span>
                 {autoPlay && (
-                  <span className="text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] px-2 py-0.5 rounded-full whitespace-nowrap">
-                    Jeda baca {secondsLeft}d
+                  <span className="inline-flex items-center h-7 px-2.5 rounded-full text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] whitespace-nowrap">
+                    Jeda {secondsLeft}d
                   </span>
                 )}
               </div>
@@ -593,10 +593,10 @@ export function TutorialModal({
                 <button
                   type="button"
                   onClick={() => setAutoPlay((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                  className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[10.5px] font-bold border transition ${
                     autoPlay
                       ? 'bg-pink-400 text-white border-pink-400'
-                      : 'bg-slate-50 text-[#1E3A5F] border-slate-200 hover:bg-sky-50'
+                      : 'bg-[#FFF0F6] text-[#1E3A5F] border-[#FFB7D5] hover:bg-pink-100'
                   }`}
                   title="Putar panduan otomatis dengan jeda baca"
                 >
@@ -607,7 +607,7 @@ export function TutorialModal({
                   type="button"
                   onClick={handleClose}
                   aria-label="Tutup panduan"
-                  className="p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
+                  className="w-7 h-7 rounded-full bg-[#F4FAFF] hover:bg-sky-100 border border-[#B8E0F6] text-[#1E3A5F] flex items-center justify-center transition"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -618,20 +618,20 @@ export function TutorialModal({
           {/* Scrollable Middle Body */}
           <div
             key={current.id}
-            className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 animate-[slideSwitch_0.25s_ease-out]"
+            className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-0.5 animate-[slideSwitch_0.25s_ease-out]"
           >
-            <div className="flex items-start gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0 overflow-hidden mt-0.5">
-                <CatAvatarSvg mood="happy" />
-              </div>
-              <div className="min-w-0">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0 overflow-hidden">
+                  <CatAvatarSvg mood="happy" />
+                </div>
                 <h4 className="font-extrabold text-[#1E3A5F] text-sm leading-snug">
                   {current.title}
                 </h4>
-                <p className="text-[11.5px] text-slate-600 mt-0.5 leading-relaxed">
-                  {current.desc}
-                </p>
               </div>
+              <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                {current.desc}
+              </p>
             </div>
 
             {/* Compact Interactive Mini-Screenshot Visual Preview */}
