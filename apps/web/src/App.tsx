@@ -1926,10 +1926,10 @@ export function App() {
                 },
               });
             }}
-            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#FFB7D5] animate-[fadeInUp_0.25s_ease-out] ${
+            className={`relative bg-white w-full max-w-md rounded-3xl shadow-xl border-2 border-[#FFB7D5] ${
               tourPreviewDebtModal
-                ? 'max-h-[50vh] p-3 sm:p-4 space-y-2'
-                : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
+                ? 'origin-top scale-[0.82] overflow-visible p-3.5 sm:p-4 space-y-2'
+                : 'max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-3.5 animate-[fadeInUp_0.25s_ease-out]'
             }`}
           >
             {/* Safe Corner Cloud & Heart Accents */}
@@ -2584,10 +2584,10 @@ export function App() {
                 );
               }
             }}
-            className={`bg-white w-full max-w-sm overflow-y-auto rounded-3xl border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] ${
+            className={`bg-white w-full max-w-sm rounded-3xl border-2 border-[#1E3A5F] shadow-2xl ${
               tourPreviewInitialBalance
-                ? 'max-h-[52vh] p-3 sm:p-4 space-y-2'
-                : 'max-h-full p-4 sm:p-5 space-y-3'
+                ? 'origin-top scale-[0.88] overflow-visible p-3.5 sm:p-4 space-y-2'
+                : 'max-h-full overflow-y-auto p-4 sm:p-5 space-y-3 animate-[fadeInUp_0.25s_ease-out]'
             }`}
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-sky-100">
@@ -2827,10 +2827,10 @@ export function App() {
             data-tour="tx-modal-form"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitModal}
-            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl shadow-xl border-2 border-[#B8E0F6] animate-[fadeInUp_0.25s_ease-out] ${
+            className={`relative bg-white w-full max-w-md rounded-3xl shadow-xl border-2 border-[#B8E0F6] ${
               tourPreviewTxModal
-                ? 'max-h-[50vh] p-3 sm:p-4 space-y-2'
-                : 'max-h-[90vh] p-4 sm:p-6 space-y-3.5'
+                ? 'origin-top scale-[0.76] overflow-visible p-3.5 sm:p-4 space-y-2'
+                : 'max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-3.5 animate-[fadeInUp_0.25s_ease-out]'
             }`}
           >
             {/* Cute Cloud & Flower Accents (safely positioned in top corners) */}

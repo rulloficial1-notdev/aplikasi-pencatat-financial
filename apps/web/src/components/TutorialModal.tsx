@@ -590,13 +590,13 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const maxSpotlightRatio =
+        const isLiveFormPreview =
           current.id === 'how-to-record' ||
           current.id === 'how-to-initial-balance' ||
-          current.id === 'how-to-debt'
-            ? 0.55
-            : 0.34;
-        const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
+          current.id === 'how-to-debt';
+        const clampedHeight = isLiveFormPreview
+          ? rect.height
+          : Math.min(rect.height, window.innerHeight * 0.34);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
           left: Math.max(6, rect.left - pad),
