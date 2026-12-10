@@ -1,4 +1,4 @@
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { type PluginListenerHandle } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import {
@@ -8,6 +8,7 @@ import {
   NOTIFICATION_SMALL_ICON,
   isNativeCapacitor,
 } from './notifications';
+import { CatatankuExport } from './catatankuExportPlugin';
 
 export const CURRENT_APP_VERSION_NAME = '2.0.1';
 export const CURRENT_APP_VERSION_CODE = 3;
@@ -43,25 +44,6 @@ export interface DownloadProgressState {
   localPath?: string;
   error?: string;
 }
-
-interface CatatankuExportUpdaterInterface {
-  getAppVersion(): Promise<AppVersionInfo>;
-  downloadAndInstallApk(options: {
-    url: string;
-    fileName: string;
-    versionName: string;
-  }): Promise<{ started: boolean; fileName: string }>;
-  cancelApkDownload(): Promise<{ cancelling: boolean }>;
-  installLastApk(options?: {
-    localPath?: string;
-  }): Promise<{ launched: boolean; needsInstallPermission: boolean }>;
-  addListener(
-    eventName: 'updateDownloadProgress',
-    listenerFunc: (event: DownloadProgressState) => void,
-  ): Promise<PluginListenerHandle>;
-}
-
-const CatatankuExport = registerPlugin<CatatankuExportUpdaterInterface>('CatatankuExport');
 
 function extractSemver(raw: string): string | null {
   const match = raw.match(/v?(\d+\.\d+\.\d+)/i);
