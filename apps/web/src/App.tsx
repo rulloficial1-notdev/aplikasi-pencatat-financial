@@ -50,6 +50,7 @@ import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import {
   applyTransactionToWallets,
   createEmptyFinanceSnapshot,
+  flushPendingFinanceWrite,
   hydrateFinanceSnapshot,
   loadLocalFinanceSnapshot,
   persistFinanceSnapshot,
@@ -111,19 +112,36 @@ export function App() {
         }
         return u;
       });
-      setUser(u);
       if (u) {
-        setDoc(
-          doc(db, 'users', u.uid),
-          {
-            name: u.displayName || u.email?.split('@')[0] || 'Pengguna',
-            email: u.email || '-',
-            active: true,
-            lastActive: new Date().toISOString().slice(0, 10),
-            updatedAt: Date.now(),
-          },
-          { merge: true }
-        ).catch(() => {});
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const lastActiveKey = `catatku_last_active_day_${u.uid}`;
+        let alreadySyncedToday = false;
+        try {
+          alreadySyncedToday = localStorage.getItem(lastActiveKey) === todayIso;
+        } catch {
+          alreadySyncedToday = false;
+        }
+        if (!alreadySyncedToday) {
+          setDoc(
+            doc(db, 'users', u.uid),
+            {
+              name: u.displayName || u.email?.split('@')[0] || 'Pengguna',
+              email: u.email || '-',
+              active: true,
+              lastActive: todayIso,
+              updatedAt: Date.now(),
+            },
+            { merge: true }
+          )
+            .then(() => {
+              try {
+                localStorage.setItem(lastActiveKey, todayIso);
+              } catch {
+                // Ignore
+              }
+            })
+            .catch(() => {});
+        }
       }
       authLoaded = true;
       if (minTimeElapsed) setAuthReady(true);
@@ -2791,8 +2809,9 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setLogoutModalOpen(false);
+                  await flushPendingFinanceWrite().catch(() => {});
                   setGuestMode(false);
                   signOut(auth);
                 }}

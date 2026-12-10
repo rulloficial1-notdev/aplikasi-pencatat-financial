@@ -290,12 +290,34 @@ export function saveAdminNotificationConfigLocal(config: AdminNotificationSystem
   }
 }
 
-export async function fetchAdminNotificationConfig(): Promise<AdminNotificationSystemConfig> {
+const ADMIN_NOTIF_FETCHED_AT_KEY = 'catatku_admin_notif_fetched_at_v1';
+const ADMIN_NOTIF_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
+
+export async function fetchAdminNotificationConfig(options?: {
+  force?: boolean;
+}): Promise<AdminNotificationSystemConfig> {
+  if (!options?.force) {
+    try {
+      const lastFetched = Number(localStorage.getItem(ADMIN_NOTIF_FETCHED_AT_KEY) || '0');
+      const hasCached = Boolean(localStorage.getItem(ADMIN_NOTIF_CONFIG_STORAGE_KEY));
+      if (hasCached && lastFetched > 0 && Date.now() - lastFetched < ADMIN_NOTIF_CACHE_TTL_MS) {
+        return loadAdminNotificationConfigLocal();
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
   try {
     const apiConfig = await apiClient.getAdminNotificationConfig().catch(() => null);
     if (apiConfig) {
       const normalized = normalizeConfig(apiConfig);
       saveAdminNotificationConfigLocal(normalized);
+      try {
+        localStorage.setItem(ADMIN_NOTIF_FETCHED_AT_KEY, String(Date.now()));
+      } catch {
+        // Ignore
+      }
       return normalized;
     }
   } catch {
@@ -307,6 +329,11 @@ export async function fetchAdminNotificationConfig(): Promise<AdminNotificationS
     if (snap.exists()) {
       const normalized = normalizeConfig(snap.data());
       saveAdminNotificationConfigLocal(normalized);
+      try {
+        localStorage.setItem(ADMIN_NOTIF_FETCHED_AT_KEY, String(Date.now()));
+      } catch {
+        // Ignore
+      }
       return normalized;
     }
   } catch {

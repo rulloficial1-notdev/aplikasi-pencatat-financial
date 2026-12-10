@@ -14,7 +14,81 @@ export type UserFinanceSnapshot = RemoteFinanceState;
 
 const SCOPED_STORAGE_PREFIX = 'catatku_finance_state_v4_';
 const PENDING_SYNC_STORAGE_PREFIX = 'catatku_pending_sync_v1_';
+const LAST_HYDRATED_PREFIX = 'catatku_last_hydrated_v1_';
 const REMOTE_SYNC_TIMEOUT_MS = 5000;
+const REMOTE_WRITE_DEBOUNCE_MS = 2500;
+const HYDRATE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 menit
+
+interface QueuedRemoteWrite {
+  userId: string;
+  state: UserFinanceSnapshot;
+  apiOperation?: () => Promise<unknown>;
+}
+
+let queuedRemoteWrite: QueuedRemoteWrite | null = null;
+let remoteWriteTimer: ReturnType<typeof setTimeout> | null = null;
+let flushListenersAttached = false;
+
+function getLastHydratedKey(userId: string): string {
+  return `${LAST_HYDRATED_PREFIX}${userId}`;
+}
+
+function markHydratedNow(userId: string): void {
+  try {
+    localStorage.setItem(getLastHydratedKey(userId), String(Date.now()));
+  } catch {
+    // Ignore
+  }
+}
+
+function wasHydratedRecently(userId: string): boolean {
+  try {
+    const ts = Number(localStorage.getItem(getLastHydratedKey(userId)) || '0');
+    return ts > 0 && Date.now() - ts < HYDRATE_CACHE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+export async function flushPendingFinanceWrite(): Promise<void> {
+  await flushQueuedRemoteWrite();
+}
+
+async function flushQueuedRemoteWrite(): Promise<void> {
+  if (remoteWriteTimer !== null) {
+    clearTimeout(remoteWriteTimer);
+    remoteWriteTimer = null;
+  }
+  const job = queuedRemoteWrite;
+  if (!job) return;
+  queuedRemoteWrite = null;
+
+  const remoteSynced = await pushFinanceSnapshotToRemote(job.userId, job.state, job.apiOperation);
+  if (remoteSynced) {
+    clearPendingFinanceSync(job.userId);
+    markHydratedNow(job.userId);
+  } else {
+    markPendingFinanceSync(job.userId);
+  }
+}
+
+function ensureFlushListeners(): void {
+  if (flushListenersAttached || typeof window === 'undefined') return;
+  flushListenersAttached = true;
+
+  const triggerFlush = () => {
+    if (queuedRemoteWrite) {
+      void flushQueuedRemoteWrite();
+    }
+  };
+
+  window.addEventListener('pagehide', triggerFlush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      triggerFlush();
+    }
+  });
+}
 
 export function createEmptyFinanceSnapshot(): UserFinanceSnapshot {
   return {
@@ -277,10 +351,17 @@ export async function hydrateFinanceSnapshot(
     return { snapshot: localSnap };
   }
 
+  const pendingSync = hasPendingFinanceSync(userId);
+  const localHasRealData = hasMeaningfulFinanceData(localSnap);
+
+  // Hemat kuota baca: jika baru saja sinkron < 5 menit lalu & tidak ada pending sync, pakai cache lokal
+  if (!pendingSync && localHasRealData && wasHydratedRecently(userId)) {
+    return { snapshot: localSnap };
+  }
+
   let apiSnap: UserFinanceSnapshot | null = null;
   let firestoreSnap: UserFinanceSnapshot | null = null;
   let remoteError: string | undefined;
-  const pendingSync = hasPendingFinanceSync(userId);
 
   if (apiClient.isConfigured()) {
     try {
@@ -307,7 +388,6 @@ export async function hydrateFinanceSnapshot(
   }
 
   const bestRemote = pickNewerSnapshot(apiSnap, firestoreSnap);
-  const localHasRealData = hasMeaningfulFinanceData(localSnap);
   const remoteHasRealData = hasMeaningfulFinanceData(bestRemote);
 
   // Never let an empty/stale local cache overwrite real remote records!
@@ -334,10 +414,13 @@ export async function hydrateFinanceSnapshot(
     const remoteSynced = await pushFinanceSnapshotToRemote(userId, winner);
     if (remoteSynced) {
       clearPendingFinanceSync(userId);
+      markHydratedNow(userId);
     } else {
       markPendingFinanceSync(userId);
       remoteError ??= 'Pencatatan tersimpan lokal dan akan disinkronkan ulang.';
     }
+  } else if (!remoteError) {
+    markHydratedNow(userId);
   }
 
   return { snapshot: winner, warning: remoteError };
@@ -361,12 +444,23 @@ export async function persistFinanceSnapshot(
 
   if (userId) {
     markPendingFinanceSync(userId);
-    const remoteSynced = await pushFinanceSnapshotToRemote(userId, nextState, apiOperation);
-    if (remoteSynced) {
-      clearPendingFinanceSync(userId);
-    } else {
-      markPendingFinanceSync(userId);
+    ensureFlushListeners();
+
+    // Gabungkan beberapa pencatatan cepat dalam 2,5 detik menjadi 1 request write ke cloud
+    // sehingga kuota backend/Firestore jauh lebih hemat saat dipakai banyak pengguna.
+    queuedRemoteWrite = {
+      userId,
+      state: nextState,
+      // Jika sudah ada beberapa mutasi berturut-turut, sinkronkan state penuh agar tidak ketinggalan
+      apiOperation: queuedRemoteWrite ? undefined : apiOperation,
+    };
+
+    if (remoteWriteTimer !== null) {
+      clearTimeout(remoteWriteTimer);
     }
+    remoteWriteTimer = setTimeout(() => {
+      void flushQueuedRemoteWrite();
+    }, REMOTE_WRITE_DEBOUNCE_MS);
   }
 
   return nextState;
