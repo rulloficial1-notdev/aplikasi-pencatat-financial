@@ -848,46 +848,52 @@ export function App() {
       <div className="flex-1 md:pl-60 pb-24 md:pb-10 pt-[calc(4rem+env(safe-area-inset-top))]">
         <header
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
-          className="fixed top-0 inset-x-0 md:left-60 z-30 bg-white/95 backdrop-blur-md border-b border-sky-100"
+          className="fixed top-0 inset-x-0 md:left-60 z-30 bg-white/95 backdrop-blur-md border-b-2 border-[#B8E0F6] shadow-[0_4px_18px_rgba(184,224,246,0.28)]"
         >
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              className="flex items-center gap-2.5 md:hidden text-left"
+              className="flex items-center gap-2.5 md:hidden text-left active:scale-[0.98] transition"
               title="Pengaturan Profil & Dompet"
             >
-              <div className="w-9 h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] flex items-center justify-center overflow-hidden p-0.5">
+              <div className="w-10 h-10 rounded-2xl bg-[#EBF5FF] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] flex items-center justify-center overflow-hidden p-0.5 shrink-0">
                 <CatAvatarSvg />
               </div>
-              <span className="font-extrabold text-[#1E3A5F] text-base tracking-tight">
-                Catatanku <span className="text-[#F472B6]">ID</span>
-              </span>
+              <div className="leading-none">
+                <span className="block font-extrabold text-[#1E3A5F] text-[17px] tracking-tight">
+                  Catatanku <span className="text-[#F472B6]">ID</span>
+                </span>
+                <span className="block text-[10px] font-bold text-sky-600/80 mt-0.5">
+                  Keuangan Pastel
+                </span>
+              </div>
             </button>
-            <div className="hidden md:block text-sm font-medium text-slate-500">
-              Ringkasan Keuangan — Desember 2026
+            <div className="hidden md:flex items-center gap-2 text-sm font-bold text-[#1E3A5F]">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#F472B6] border border-[#1E3A5F]" />
+              <span>Ringkasan Keuangan — Desember 2026</span>
             </div>
 
-            <div data-tour="header-actions" className="flex items-center gap-2">
+            <div data-tour="header-actions" className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={startInteractiveTour}
                 title="Panduan Cara Pakai"
                 aria-label="Panduan Cara Pakai"
-                className="w-9 h-9 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/20 flex items-center justify-center transition active:scale-95"
+                className="w-10 h-10 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none flex items-center justify-center transition"
               >
-                <HelpCircle className="w-[18px] h-[18px]" />
+                <HelpCircle className="w-[22px] h-[22px]" strokeWidth={2.2} />
               </button>
               <button
                 type="button"
                 onClick={handleRequestPushNotification}
                 title="Notifikasi Harian"
                 aria-label="Notifikasi Harian"
-                className="relative w-9 h-9 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/20 flex items-center justify-center transition active:scale-95"
+                className="relative w-10 h-10 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none flex items-center justify-center transition"
               >
-                <Bell className="w-[18px] h-[18px]" />
+                <Bell className="w-[22px] h-[22px]" strokeWidth={2.2} />
                 {transactions.length > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400 ring-2 ring-white" />
+                  <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#F472B6] border-2 border-[#1E3A5F]" />
                 )}
               </button>
               <button
@@ -895,9 +901,9 @@ export function App() {
                 onClick={() => setProfileModalOpen(true)}
                 title="Akun & Pengaturan"
                 aria-label="Akun & Pengaturan"
-                className="w-9 h-9 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F]/20 flex items-center justify-center transition active:scale-95"
+                className="w-10 h-10 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] active:translate-y-0.5 active:shadow-none flex items-center justify-center transition"
               >
-                <UserIcon className="w-[18px] h-[18px]" />
+                <UserIcon className="w-[22px] h-[22px]" strokeWidth={2.2} />
               </button>
             </div>
           </div>
