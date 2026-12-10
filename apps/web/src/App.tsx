@@ -288,6 +288,25 @@ export function App() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [isNewRegisteredUser, setIsNewRegisteredUser] = useState(false);
   const [hasUnderstoodTutorial, setHasUnderstoodTutorial] = useState(false);
+  const [tourPreviewTxModal, setTourPreviewTxModal] = useState(false);
+
+  const handleToggleTxModalForTour = useCallback((open: boolean) => {
+    if (open) {
+      setTourPreviewTxModal(true);
+      setEditingTxId(null);
+      setTxType('expense');
+      setTxCategory('Jajan');
+      setTxAmount('25.000');
+      setTxTitle('Es Matcha Latte');
+      setModalOpen(true);
+    } else {
+      setTourPreviewTxModal(false);
+      setModalOpen(false);
+      setTxTitle('');
+      setTxAmount('');
+      setTxCategory('Makan');
+    }
+  }, []);
 
   useEffect(() => {
     if (!authReady || enteringApp || (!user && !guestMode)) return;
@@ -526,6 +545,7 @@ export function App() {
 
   async function handleSubmitModal(e: React.FormEvent) {
     e.preventDefault();
+    if (tourPreviewTxModal) return;
     const amount = parseNominal(txAmount);
     if (!amount || amount <= 0) {
       setErrorNotif('Masukkan nominal transaksi yang valid ya!');
@@ -2426,7 +2446,9 @@ export function App() {
           activeTab={tab}
           initialUnderstood={hasUnderstoodTutorial}
           onNavigateTab={navigateTabForTour}
+          onToggleTxModal={handleToggleTxModalForTour}
           onClose={(understood) => {
+            handleToggleTxModalForTour(false);
             saveTutorialUnderstood(understood);
             setTutorialOpen(false);
             setTab('home');
@@ -2502,15 +2524,23 @@ export function App() {
       {modalOpen && !confirmAction && !errorNotif && (
         <div
           onClick={() => {
+            if (tourPreviewTxModal) return;
             setEditingTxId(null);
             setModalOpen(false);
           }}
-          className="fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className={
+            tourPreviewTxModal
+              ? 'fixed inset-0 z-40 bg-slate-900/15 flex items-start justify-center pt-3 px-3 sm:pt-5 sm:px-4 overflow-hidden'
+              : 'fixed inset-0 z-50 bg-slate-900/35 flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto'
+          }
         >
           <form
+            data-tour="tx-modal-form"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitModal}
-            className="relative bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-4 sm:p-6 shadow-xl border-2 border-[#B8E0F6] space-y-3.5 animate-[fadeInUp_0.25s_ease-out]"
+            className={`relative bg-white w-full max-w-md overflow-y-auto rounded-3xl p-4 sm:p-6 shadow-xl border-2 border-[#B8E0F6] space-y-3.5 animate-[fadeInUp_0.25s_ease-out] ${
+              tourPreviewTxModal ? 'max-h-[45vh]' : 'max-h-[90vh]'
+            }`}
           >
             {/* Cute Cloud & Flower Accents (safely positioned in top corners) */}
             <svg className="absolute -top-2 right-12 w-16 opacity-60 pointer-events-none" viewBox="0 0 140 80">

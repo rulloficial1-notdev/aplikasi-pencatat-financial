@@ -29,6 +29,7 @@ interface TutorialModalProps {
   activeTab: TourTab;
   initialUnderstood?: boolean;
   onNavigateTab: (tab: TourTab) => void;
+  onToggleTxModal?: (open: boolean) => void;
   onClose: (understood: boolean) => void;
 }
 
@@ -74,9 +75,9 @@ const TOUR_STEPS: TourStep[] = [
   {
     id: 'how-to-record',
     tab: 'home',
-    selector: '[data-tour="add-tx-btn"]',
+    selector: '[data-tour="tx-modal-form"]',
     title: 'Cara Mengisi Catatan Transaksi',
-    desc: 'Ikuti 4 langkah mudah setelah menekan tombol +: pilih jenis transaksi, pilih kategori & ketik nominal, pilih dompet serta tanggal, lalu klik Simpan Transaksi. Saldo langsung ter-update!',
+    desc: 'Begini tampilan form saat tombol + ditekan! Pilih Pengeluaran, Pemasukan, atau Transfer, pilih kategori & isi nominal, tentukan dompet serta tanggal, lalu klik Simpan Transaksi.',
   },
   {
     id: 'transactions',
@@ -355,6 +356,7 @@ export function TutorialModal({
   activeTab,
   initialUnderstood = false,
   onNavigateTab,
+  onToggleTxModal,
   onClose,
 }: TutorialModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
@@ -374,6 +376,18 @@ export function TutorialModal({
       onNavigateTab(current.tab);
     }
   }, [activeTab, current.tab, onNavigateTab]);
+
+  // Otomatis tekan/buka modal Catat Transaksi asli saat masuk Panduan 4 (Cara Mengisi Catatan)
+  useEffect(() => {
+    if (!onToggleTxModal) return;
+    if (current.id === 'how-to-record') {
+      onToggleTxModal(true);
+      return () => {
+        onToggleTxModal(false);
+      };
+    }
+    onToggleTxModal(false);
+  }, [current.id, onToggleTxModal]);
 
   // Reset reading pause countdown whenever step changes or autoPlay starts
   useEffect(() => {
@@ -435,7 +449,8 @@ export function TutorialModal({
           return;
         }
         const pad = 6;
-        const clampedHeight = Math.min(rect.height, window.innerHeight * 0.38);
+        const maxSpotlightRatio = current.id === 'how-to-record' ? 0.46 : 0.38;
+        const clampedHeight = Math.min(rect.height, window.innerHeight * maxSpotlightRatio);
         setSpotlight({
           top: Math.max(6, rect.top - pad),
           left: Math.max(6, rect.left - pad),
@@ -449,7 +464,7 @@ export function TutorialModal({
         window.setTimeout(updateRect, 350);
       }
     },
-    [current.selector],
+    [current.id, current.selector],
   );
 
   // Measure target when step or tab changes
