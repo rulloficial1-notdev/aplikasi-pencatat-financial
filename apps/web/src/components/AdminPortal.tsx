@@ -513,9 +513,10 @@ export function AdminPortal() {
       ] = await Promise.all([
         getDocs(collection(db, 'users')).catch(() => null),
         getDocs(collection(db, 'user_finance')).catch(() => null),
-        getDocs(query(collection(db, 'user_feedback'), orderBy('createdAt', 'desc'), limit(50))).catch(
-          () => null,
-        ),
+        getDocs(collection(db, 'user_feedback')).catch((err) => {
+          console.warn('[AdminPortal] gagal memuat user_feedback:', err);
+          return null;
+        }),
         getDocs(
           query(collection(db, 'admin_broadcasts'), orderBy('createdAt', 'desc'), limit(25)),
         ).catch(() => null),
@@ -588,30 +589,32 @@ export function AdminPortal() {
         : [];
 
       const nextFeedbacks: AdminFeedbackItem[] = feedbackSnap
-        ? feedbackSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            const cat =
-              data.category === 'bug' ||
-              data.category === 'pertanyaan' ||
-              data.category === 'dukungan'
-                ? data.category
-                : 'saran';
-            return {
-              id: d.id,
-              userId: typeof data.userId === 'string' ? data.userId : null,
-              userName: String(data.userName || 'Pengguna'),
-              userEmail: String(data.userEmail || '-'),
-              category: cat,
-              message: String(data.message || ''),
-              whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : '',
-              amountLabel: typeof data.amountLabel === 'string' ? data.amountLabel : '',
-              adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
-              repliedAt: typeof data.repliedAt === 'number' ? data.repliedAt : 0,
-              resolved: Boolean(data.resolved),
-              date: String(data.date || todayIso),
-              createdAt: Number(data.createdAt || 0),
-            };
-          })
+        ? feedbackSnap.docs
+            .map((d) => {
+              const data = d.data() as Record<string, unknown>;
+              const cat: AdminFeedbackItem['category'] =
+                data.category === 'bug' ||
+                data.category === 'pertanyaan' ||
+                data.category === 'dukungan'
+                  ? data.category
+                  : 'saran';
+              return {
+                id: d.id,
+                userId: typeof data.userId === 'string' ? data.userId : null,
+                userName: String(data.userName || 'Pengguna'),
+                userEmail: String(data.userEmail || '-'),
+                category: cat,
+                message: String(data.message || ''),
+                whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : '',
+                amountLabel: typeof data.amountLabel === 'string' ? data.amountLabel : '',
+                adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
+                repliedAt: typeof data.repliedAt === 'number' ? data.repliedAt : 0,
+                resolved: Boolean(data.resolved),
+                date: String(data.date || todayIso),
+                createdAt: Number(data.createdAt || 0),
+              };
+            })
+            .sort((a, b) => b.createdAt - a.createdAt)
         : [];
 
       const nextBroadcasts: AdminBroadcastItem[] = broadcastSnap
@@ -776,7 +779,8 @@ export function AdminPortal() {
         return;
       }
 
-      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      await cred.user.getIdToken(true);
 
       const reset = { attempts: 0, lockedUntil: 0 };
       setLockState(reset);
@@ -2256,6 +2260,15 @@ export function AdminPortal() {
                       {tab.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    disabled={syncingData}
+                    onClick={() => void syncAdminSnapshot(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold border bg-[#EBF5FF] text-[#0369A1] border-[#B8E0F6] hover:bg-sky-100 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingData ? 'animate-spin' : ''}`} />
+                    Segarkan
+                  </button>
                 </div>
               </div>
 
