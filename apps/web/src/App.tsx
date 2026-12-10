@@ -287,26 +287,42 @@ export function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [isNewRegisteredUser, setIsNewRegisteredUser] = useState(false);
+  const [hasUnderstoodTutorial, setHasUnderstoodTutorial] = useState(false);
 
   useEffect(() => {
     if (!authReady || enteringApp || (!user && !guestMode)) return;
     const userKey = user ? user.uid : 'guest';
-    const tutorialDoneKey = `catatku_tutorial_done_${userKey}`;
+    const understoodKey = `catatku_tutorial_understood_v2_${userKey}`;
     const freshRegUid = localStorage.getItem('catatku_fresh_register_uid');
     const isFreshRegistration = Boolean(user && freshRegUid === user.uid);
-    const hasCompletedTutorial = localStorage.getItem(tutorialDoneKey) === 'true';
+    const understood = localStorage.getItem(understoodKey) === 'true';
 
-    if (isFreshRegistration || !hasCompletedTutorial) {
-      setIsNewRegisteredUser(isFreshRegistration || !hasCompletedTutorial);
+    setHasUnderstoodTutorial(understood);
+
+    // Selalu tampilkan panduan di awal terus-menerus sampai user centang "Saya sudah mengerti"
+    if (isFreshRegistration || !understood) {
+      setIsNewRegisteredUser(isFreshRegistration || !understood);
       setWelcomeOpen(true);
     }
   }, [authReady, enteringApp, user, guestMode]);
 
-  function markTutorialCompleted() {
+  function saveTutorialUnderstood(understood: boolean) {
     const userKey = user ? user.uid : 'guest';
-    localStorage.setItem(`catatku_tutorial_done_${userKey}`, 'true');
-    localStorage.setItem('catatku_tutorial_done', 'true');
-    localStorage.removeItem('catatku_fresh_register_uid');
+    const understoodKey = `catatku_tutorial_understood_v2_${userKey}`;
+    setHasUnderstoodTutorial(understood);
+    if (understood) {
+      localStorage.setItem(understoodKey, 'true');
+      localStorage.removeItem('catatku_fresh_register_uid');
+      if (user) {
+        setDoc(
+          doc(db, 'users', user.uid),
+          { tutorialUnderstood: true, updatedAt: Date.now() },
+          { merge: true },
+        ).catch(() => {});
+      }
+    } else {
+      localStorage.removeItem(understoodKey);
+    }
   }
 
   function startInteractiveTour() {
@@ -781,38 +797,45 @@ export function App() {
               Ringkasan Keuangan — Desember 2026
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6]/80">
               <button
                 type="button"
                 onClick={startInteractiveTour}
-                title="Lihat Panduan Cara Pakai"
-                className="p-2.5 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-amber-700 transition"
+                title="Panduan Cara Pakai"
+                aria-label="Panduan Cara Pakai"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white hover:bg-sky-50 text-[#0369A1] shadow-[0_1px_2px_rgba(30,58,95,0.06)] flex items-center justify-center transition active:scale-95"
               >
-                <HelpCircle className="w-5 h-5" />
+                <HelpCircle className="w-[17px] h-[17px]" />
               </button>
               <button
+                type="button"
                 onClick={handleRequestPushNotification}
-                title="Aktifkan Notifikasi Harian"
-                className="relative p-2.5 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 transition"
+                title="Notifikasi Harian"
+                aria-label="Notifikasi Harian"
+                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white hover:bg-sky-50 text-[#0369A1] shadow-[0_1px_2px_rgba(30,58,95,0.06)] flex items-center justify-center transition active:scale-95"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-[17px] h-[17px]" />
                 {transactions.length > 0 && (
-                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-pink-400" />
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400 ring-2 ring-white" />
                 )}
               </button>
               <button
+                type="button"
                 onClick={() => setProfileModalOpen(true)}
                 title="Akun & Pengaturan"
-                className="p-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition"
+                aria-label="Akun & Pengaturan"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white hover:bg-sky-50 text-[#1E3A5F] shadow-[0_1px_2px_rgba(30,58,95,0.06)] flex items-center justify-center transition active:scale-95"
               >
-                <UserIcon className="w-5 h-5" />
+                <UserIcon className="w-[17px] h-[17px]" />
               </button>
               <button
+                type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 title="Keluar"
-                className="p-2.5 rounded-2xl bg-pink-50 hover:bg-pink-100 text-pink-700 transition"
+                aria-label="Keluar"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#FFF0F6] hover:bg-pink-100 text-[#DB2777] border border-[#FFB7D5]/60 flex items-center justify-center transition active:scale-95"
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-[17px] h-[17px]" />
               </button>
             </div>
           </div>
@@ -2383,7 +2406,7 @@ export function App() {
           isNewUser={isNewRegisteredUser}
           onStartTour={startInteractiveTour}
           onClose={() => {
-            markTutorialCompleted();
+            // Tidak menandai sudah mengerti: panduan akan muncul lagi sampai user centang "Sudah mengerti"
             setWelcomeOpen(false);
           }}
         />
@@ -2393,9 +2416,10 @@ export function App() {
       {!welcomeOpen && tutorialOpen && (
         <TutorialModal
           activeTab={tab}
+          initialUnderstood={hasUnderstoodTutorial}
           onNavigateTab={navigateTabForTour}
-          onClose={() => {
-            markTutorialCompleted();
+          onClose={(understood) => {
+            saveTutorialUnderstood(understood);
             setTutorialOpen(false);
             setTab('home');
           }}

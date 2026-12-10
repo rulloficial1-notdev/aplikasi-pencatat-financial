@@ -55,6 +55,7 @@ export function AuthScreen({ onGuestEnter: _onGuestEnter }: AuthScreenProps) {
         );
         localStorage.setItem('catatku_fresh_register_uid', cred.user.uid);
         localStorage.removeItem(`catatku_tutorial_done_${cred.user.uid}`);
+        localStorage.removeItem(`catatku_tutorial_understood_v2_${cred.user.uid}`);
       }
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : '';

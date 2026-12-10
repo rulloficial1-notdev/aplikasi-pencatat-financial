@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -21,8 +22,9 @@ export type TourTab = 'home' | 'reports' | 'wallets' | 'goals';
 
 interface TutorialModalProps {
   activeTab: TourTab;
+  initialUnderstood?: boolean;
   onNavigateTab: (tab: TourTab) => void;
-  onClose: () => void;
+  onClose: (understood: boolean) => void;
 }
 
 interface TourStep {
@@ -255,9 +257,15 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
   );
 }
 
-export function TutorialModal({ activeTab, onNavigateTab, onClose }: TutorialModalProps) {
+export function TutorialModal({
+  activeTab,
+  initialUnderstood = false,
+  onNavigateTab,
+  onClose,
+}: TutorialModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
+  const [understood, setUnderstood] = useState(initialUnderstood);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
@@ -338,17 +346,20 @@ export function TutorialModal({ activeTab, onNavigateTab, onClose }: TutorialMod
     const timer = window.setTimeout(() => {
       if (isLast) {
         setAutoPlay(false);
-        onClose();
       } else {
         setStepIndex((s) => s + 1);
       }
     }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, stepIndex, isLast, onClose]);
+  }, [autoPlay, stepIndex, isLast]);
+
+  function handleClose() {
+    onClose(understood);
+  }
 
   function handleNext() {
     if (isLast) {
-      onClose();
+      onClose(understood);
     } else {
       setStepIndex((s) => s + 1);
     }
@@ -435,8 +446,8 @@ export function TutorialModal({ activeTab, onNavigateTab, onClose }: TutorialMod
               </button>
               <button
                 type="button"
-                onClick={onClose}
-                aria-label="Lewati panduan"
+                onClick={handleClose}
+                aria-label="Tutup panduan"
                 className="p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
               >
                 <X className="w-3.5 h-3.5" />
@@ -464,8 +475,32 @@ export function TutorialModal({ activeTab, onNavigateTab, onClose }: TutorialMod
             <StepScreenshotPreview stepId={current.id} />
           </div>
 
-          {/* Dots + Navigation Buttons */}
+          {/* Checkbox "Saya sudah mengerti" + Dots + Navigation Buttons */}
           <div className="space-y-2 pt-0.5">
+            <label
+              onClick={() => setUnderstood((prev) => !prev)}
+              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border cursor-pointer transition select-none ${
+                understood
+                  ? 'bg-[#EBF5FF] border-[#7DD3FC] text-[#1E3A5F]'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-sky-50/50'
+              }`}
+            >
+              <span
+                role="checkbox"
+                aria-checked={understood}
+                className={`w-4 h-4 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
+                  understood
+                    ? 'bg-pink-400 border-pink-400 text-white'
+                    : 'bg-white border-slate-300 text-transparent'
+                }`}
+              >
+                <Check className="w-3 h-3" strokeWidth={3} />
+              </span>
+              <span className="text-[11px] font-semibold leading-tight">
+                Saya sudah mengerti (jangan tampilkan otomatis lagi)
+              </span>
+            </label>
+
             <div className="flex items-center justify-center gap-1.5">
               {TOUR_STEPS.map((s, idx) => (
                 <button
@@ -493,10 +528,10 @@ export function TutorialModal({ activeTab, onNavigateTab, onClose }: TutorialMod
               ) : (
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-xs transition shrink-0"
                 >
-                  Lewati
+                  Nanti Dulu
                 </button>
               )}
 

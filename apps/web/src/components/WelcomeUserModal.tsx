@@ -90,7 +90,7 @@ export function WelcomeUserModal({
             onClick={onClose}
             className="w-full py-2 rounded-2xl bg-sky-50 hover:bg-sky-100 text-[#0369A1] font-semibold text-[11px] transition"
           >
-            Lewati, Langsung Mencatat
+            Nanti Dulu, Langsung Catat
           </button>
         </div>
       </div>
