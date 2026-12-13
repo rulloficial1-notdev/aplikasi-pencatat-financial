@@ -14,10 +14,10 @@ import {
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const FALLBACK_VERSION = '2.0.8';
-const FALLBACK_APK_NAME = 'catatanku-id-v2.0.8.apk';
+const FALLBACK_VERSION = '2.0.9';
+const FALLBACK_APK_NAME = 'catatanku-id-v2.0.9.apk';
 const FALLBACK_APK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.8/catatanku-id-v2.0.8.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.9/catatanku-id-v2.0.9.apk';
 
 function parseSemverScore(raw: string): number {
   const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
@@ -169,9 +169,9 @@ export function DownloadPage() {
         {/* Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { title: 'Catat < 10 Detik', desc: 'Pintasan 1x tap & format titik ribuan otomatis.', bg: 'bg-[#EBF5FF] border-[#B8E0F6]' },
-            { title: 'Pengingat Pagi', desc: 'Ringkasan saldo & pengeluaran setiap pagi.', bg: 'bg-[#FFF0F6] border-[#FFB7D5]' },
-            { title: 'Aman & Rapi', desc: 'Login Firebase Auth + ekspor laporan CSV.', bg: 'bg-[#FFF9E6] border-amber-200' },
+            { title: 'Catat < 10 Detik', desc: 'Pintasan 1x tap, transaksi berulang otomatis, & filter cepat.', bg: 'bg-[#EBF5FF] border-[#B8E0F6]' },
+            { title: 'Pengingat & Suara', desc: 'Pengingat harian + suara ding transaksi & kotak masuk admin.', bg: 'bg-[#FFF0F6] border-[#FFB7D5]' },
+            { title: 'Aman & Lengkap', desc: 'Firebase Auth, Kunci PIN, mode privasi, ekspor CSV/Excel & Backup JSON.', bg: 'bg-[#FFF9E6] border-amber-200' },
           ].map((item) => (
             <div key={item.title} className={`p-4 rounded-3xl border-2 ${item.bg} space-y-1`}>
               <div className="flex items-center gap-1.5 font-extrabold text-xs">

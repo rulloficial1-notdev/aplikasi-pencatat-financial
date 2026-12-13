@@ -85,7 +85,10 @@ export function RecurringSection({
 
   return (
     <>
-      <div className="rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-3.5">
+      <div
+        data-tour="recurring-section"
+        className="rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-3.5"
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <CalendarClock className="w-4 h-4 text-[#0369A1] shrink-0" />

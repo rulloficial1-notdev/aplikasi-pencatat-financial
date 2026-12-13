@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  CalendarClock,
   Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
   Download,
+  EyeOff,
   HelpCircle,
+  Lock,
   LogOut,
   Pause,
   Pencil,
   Play,
   Plus,
+  Search,
   Sparkles,
   Target,
   Trash2,
@@ -44,6 +48,7 @@ interface TourStep {
     | 'how-to-record'
     | 'transactions'
     | 'budget'
+    | 'recurring'
     | 'reports'
     | 'goals'
     | 'debts'
@@ -74,78 +79,85 @@ const TOUR_STEPS: TourStep[] = [
     id: 'balance',
     tab: 'home',
     selector: '[data-tour="balance-card"]',
-    title: 'Total Saldo, Pemasukan & Pengeluaran',
-    desc: 'Total Saldo adalah gabungan catatan dompetmu (bukan rekening bank asli). Pemasukan (+) menambah saldo dan pengeluaran (-) menguranginya otomatis.',
+    title: 'Total Saldo, Privasi & Arus Kas',
+    desc: 'Total Saldo adalah gabungan catatan dompetmu (bukan rekening bank asli). Tap ikon mata di sebelah judul saldo kapan saja untuk menyembunyikan nominal saat di tempat umum.',
   },
   {
     id: 'wallets',
     tab: 'wallets',
     selector: '[data-tour="wallets-section"]',
-    title: 'Dompet Saya, Saldo Awal & Transfer',
-    desc: 'Klik "Sesuaikan" pada BCA, GoPay, atau Tunai untuk ubah saldo kapan saja. Gunakan "Transfer" untuk pindah saldo antar dompet, atau "+ Tambah Dompet" untuk ShopeePay/Dana.',
+    title: 'Kelola Dompet, Transfer & Edit',
+    desc: 'Klik "Sesuaikan" untuk ubah saldo, "Transfer" untuk pindah saldo antar dompet, ikon pensil/sampah untuk ubah nama, warna, atau hapus dompet, dan "+ Tambah Dompet" untuk ShopeePay/Dana.',
   },
   {
     id: 'quick-add',
     tab: 'home',
     selector: '[data-tour="add-tx-btn"]',
-    title: 'Tekan Tombol + Untuk Mencatat',
-    desc: 'Habis makan, beli kopi, atau dapat transferan? Tekan tombol + ini untuk mencatat cepat, atau pakai pintasan Catat Cepat (1x Tap) di Beranda.',
+    title: 'Catat Transaksi & Pintasan 1x Tap',
+    desc: 'Habis makan atau dapat transferan? Tekan tombol + untuk catat cepat, atau atur tombol favoritmu di kartu Catat Cepat (1x Tap) lewat tombol "Atur Pintasan".',
   },
   {
     id: 'how-to-record',
     tab: 'home',
     selector: '[data-tour="tx-modal-form"]',
     title: 'Cara Mengisi Catatan Transaksi',
-    desc: 'Begini form saat tombol + ditekan: pilih Pengeluaran/Pemasukan/Transfer, pilih kategori & nominal, tentukan dompet, lalu klik Simpan Transaksi.',
+    desc: 'Pilih Pengeluaran/Pemasukan/Transfer, pilih atau "+ Tambah kategori kustom", isi nominal, dompet & catatan opsional, lalu Simpan (berbunyi "ding!" saat tersimpan).',
   },
   {
     id: 'transactions',
     tab: 'home',
     selector: '[data-tour="transactions-card"]',
-    title: 'Riwayat Transaksi (Ubah & Hapus)',
-    desc: 'Semua catatan tampil di Transaksi Terbaru. Klik ikon pensil untuk ubah atau ikon sampah untuk hapus (ada tombol Urungkan jika kepencet).',
+    title: 'Cari, Filter, Ubah & Hapus Transaksi',
+    desc: 'Gunakan kolom cari dan filter jenis/dompet/bulan untuk menemukan catatan. Klik ikon pensil untuk ubah atau sampah untuk hapus (ada tombol Urungkan jika kepencet).',
   },
   {
     id: 'budget',
     tab: 'home',
     selector: '[data-tour="budget-card"]',
-    title: 'Anggaran Bulan Ini (Batas Belanja)',
-    desc: 'Klik "+ Tambah" untuk atur batas belanja per kategori (Makan, Jajan, Transport, Keperluan, Game). Bar progres naik otomatis tiap kamu mencatat.',
+    title: 'Anggaran Bulan Ini (Otomatis Per Bulan)',
+    desc: 'Klik "+ Tambah" untuk atur batas belanja bulan ini (mendukung kategori kustom). Sistem otomatis menghitung pengeluaran bulan berjalan & memberi tanda saat mencapai 80% atau melebihi batas.',
+  },
+  {
+    id: 'recurring',
+    tab: 'home',
+    selector: '[data-tour="recurring-section"]',
+    title: 'Transaksi Berulang / Rutin Otomatis',
+    desc: 'Punya tagihan WiFi, kos, cicilan, atau gaji rutin? Klik "+ Tambah Rutin" agar tercatat otomatis sesuai jadwal (Harian/Mingguan/Bulanan/Tahunan), bisa dijeda atau dicatat 1x kapan saja!',
   },
   {
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
-    title: 'Laporan Keuangan, Grafik & Ekspor',
-    desc: 'Pantau uang masuk, keluar, selisih bersih, dan grafik kategori pengeluaran terbesar. Kamu juga bisa unduh rekapnya ke CSV atau Excel (.xlsx).',
+    title: 'Laporan Periode, Tren 6 Bulan & Backup',
+    desc: 'Pilih periode (Bulan Ini, Bulan Lalu, Semua, atau Pilih Bulan), lihat grafik Tren 6 Bulan & Donat kategori, ekspor ke CSV/Excel, atau Backup & Impor data (.json).',
   },
   {
     id: 'goals',
     tab: 'goals',
     selector: '[data-tour="goals-section"]',
-    title: 'Target Tabungan & Setor Impian',
-    desc: 'Punya wishlist liburan, skincare, atau barang impian? Klik "+ Tambah Target", masukkan target danamu, lalu tekan "Setor" kapan saja untuk melihat progres nabungmu!',
+    title: 'Target Tabungan & Setor dari Dompet',
+    desc: 'Klik "+ Tambah Target" untuk wishlist impianmu. Kamu bisa ubah/hapus target dan saat tekan "Setor", pilih apakah saldo dompet ikut terpotong otomatis atau dicatat progres saja.',
   },
   {
     id: 'debts',
     tab: 'goals',
     selector: '[data-tour="debts-section"]',
-    title: 'Catatan Utang & Piutang Teman',
-    desc: 'Utang = kamu yang pinjam uang ke orang lain. Piutang = orang lain yang pinjam uang ke kamu (harus kamu tagih). Klik "+ Catat Utang / Piutang" untuk mencatat, lalu tap nominal jika sudah Lunas!',
+    title: 'Utang, Piutang, Cicil & Jatuh Tempo',
+    desc: 'Utang = kita pinjam, Piutang = orang lain pinjam ke kita. Kamu bisa edit/hapus catatan, klik "Cicil" untuk bayar bertahap, atau tap nominal saat sudah Lunas (ada tanda Jatuh Tempo otomatis).',
   },
   {
     id: 'how-to-debt',
     tab: 'goals',
     selector: '[data-tour="debt-modal-form"]',
     title: 'Cara Mengisi Catatan Utang / Piutang',
-    desc: 'Begini form saat "+ Catat Utang / Piutang" ditekan! Pilih Utang atau Piutang, isi nama teman & nominal, tentukan tanggal jatuh tempo, lalu klik Simpan Catatan.',
+    desc: 'Begini form saat "+ Catat Utang / Piutang" ditekan! Pilih Utang atau Piutang, isi nama teman, nominal, tanggal jatuh tempo, dan catatan tambahan lalu Simpan.',
   },
   {
     id: 'header-menu',
     tab: 'home',
     selector: '[data-tour="header-actions"]',
-    title: 'Pengingat, Akun & Selesai Panduan',
-    desc: 'Ikon "?" untuk putar panduan, Lonceng untuk pengingat harian (suara/TTS), dan Profil untuk pengaturan dompet & Keluar Akun. Sudah paham? Centang di bawah ya!',
+    title: 'Pengingat, Kunci PIN & Akun Saya',
+    desc: 'Ikon "?" untuk panduan, Lonceng untuk Kotak Masuk & Pengingat harian (sound notifikasi khusus), dan Profil untuk Kunci PIN 4–6 digit, ubah nama dompet & Keluar Akun.',
   },
 ];
 
@@ -233,7 +245,12 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
       {stepId === 'balance' && (
         <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[8.5px] font-bold uppercase text-slate-400">Total Saldo Kamu</p>
+            <div className="flex items-center gap-1">
+              <p className="text-[8.5px] font-bold uppercase text-slate-400">Total Saldo Kamu</p>
+              <span className="inline-flex items-center justify-center p-0.5 rounded-full bg-[#EBF5FF] text-[#0369A1]">
+                <EyeOff className="w-2.5 h-2.5" />
+              </span>
+            </div>
             <p className="text-sm font-extrabold text-[#1E3A5F] tabular-nums">Rp 650.000</p>
           </div>
           <div className="flex flex-col gap-1 text-[9.5px] font-bold tabular-nums">
@@ -310,6 +327,10 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
 
       {stepId === 'transactions' && (
         <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1">
+          <div className="flex items-center gap-1 rounded-lg bg-[#F8FCFF] border border-[#B8E0F6] px-2 py-1 text-[8.5px] text-slate-400">
+            <Search className="w-2.5 h-2.5 text-[#0369A1]" />
+            <span>Cari catatan • Filter jenis/dompet</span>
+          </div>
           <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-sky-100 px-2 py-1">
             <div className="min-w-0">
               <p className="text-[10px] font-bold text-[#1E3A5F] truncate">Makan Siang</p>
@@ -325,9 +346,6 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
               </span>
             </div>
           </div>
-          <p className="text-[8.5px] font-semibold text-slate-500 text-center">
-            Salah hapus? Muncul tombol Urungkan otomatis.
-          </p>
         </div>
       )}
 
@@ -349,6 +367,21 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {stepId === 'recurring' && (
+        <div className="rounded-xl bg-white border border-[#B8E0F6] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FCFF] border border-[#B8E0F6] px-2 py-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <CalendarClock className="w-3.5 h-3.5 text-[#0369A1] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[9.5px] font-extrabold text-[#1E3A5F] truncate">WiFi Kos • Bulanan</p>
+                <p className="text-[8px] text-slate-400 truncate">Berikutnya: 01 Jan • Otomatis</p>
+              </div>
+            </div>
+            <span className="text-[9.5px] font-extrabold text-rose-600 shrink-0">-Rp 250rb</span>
+          </div>
         </div>
       )}
 
@@ -446,9 +479,10 @@ function StepScreenshotPreview({ stepId }: { stepId: TourStep['id'] }) {
           <div className="rounded-xl bg-[#FFF0F6] border border-[#FFB7D5] p-1.5 text-center">
             <div className="flex items-center justify-center gap-1">
               <UserIcon className="w-3.5 h-3.5 text-[#1E3A5F]" />
+              <Lock className="w-3 h-3 text-[#0369A1]" />
               <LogOut className="w-3 h-3 text-[#DB2777]" />
             </div>
-            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Akun &amp; Keluar</p>
+            <p className="text-[8.5px] font-bold text-[#1E3A5F] mt-1">Akun, PIN &amp; Keluar</p>
           </div>
         </div>
       )}
