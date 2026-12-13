@@ -13,6 +13,7 @@ import {
   maskMoneyDisplay,
   mergeFinanceSnapshots,
   processDueRecurringRules,
+  resolveNotificationRoute,
   validateBackupPayload,
   validateBudgetUsage,
 } from '../apps/web/src/lib/financeMath.ts';
@@ -242,4 +243,20 @@ test('mergeFinanceSnapshots preserves offline edits across two devices and recon
   assert.equal(merged.wallets[0].balance, 50000);
   assert.equal(merged.budgets.length, 1);
   assert.equal(merged.goals.length, 1);
+});
+
+test('resolveNotificationRoute maps explicit targets, notification IDs, and text keywords accurately', () => {
+  assert.equal(resolveNotificationRoute({ routeTarget: 'wallets' }), 'wallets');
+  assert.equal(resolveNotificationRoute({ id: 201 }), 'add_transaction');
+  assert.equal(resolveNotificationRoute({ id: 7002 }), 'debts');
+  assert.equal(resolveNotificationRoute({ id: 7501 }), 'recurring');
+  assert.equal(resolveNotificationRoute({ id: 9003 }), 'inbox');
+  assert.equal(
+    resolveNotificationRoute({ title: 'Anggaran Bulanan Hampir Penuh', body: 'Sudah 85%' }),
+    'budget',
+  );
+  assert.equal(
+    resolveNotificationRoute({ title: 'Balasan Admin Baru', body: 'Cek pesan kamu' }),
+    'inbox',
+  );
 });

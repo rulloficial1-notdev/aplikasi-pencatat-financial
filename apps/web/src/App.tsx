@@ -58,6 +58,7 @@ import {
   type ActivityNotificationKind,
   type FinancialSummarySnapshot,
   type NotificationPreferences,
+  type NotificationRouteTarget,
 } from './lib/notifications';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { apiClient } from './lib/apiClient';
@@ -594,6 +595,9 @@ export function App() {
   });
   const [pinLocked, setPinLocked] = useState<boolean>(false);
   const [pinConfigured, setPinConfigured] = useState<boolean>(false);
+  const pinLockedRef = useRef<boolean>(false);
+  const [pendingNotifRoute, setPendingNotifRoute] = useState<NotificationRouteTarget | null>(null);
+  const navigateNotifRouteRef = useRef<(route: NotificationRouteTarget) => void>(() => {});
   const [pinDraft, setPinDraft] = useState('');
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricEnabled, setBiometricEnabledState] = useState(false);
@@ -991,6 +995,10 @@ export function App() {
   }, [authReady, user, guestMode, debts]);
 
   useEffect(() => {
+    pinLockedRef.current = pinLocked && pinConfigured;
+  }, [pinLocked, pinConfigured]);
+
+  useEffect(() => {
     if (!user && !guestMode) return;
     let cleanup: (() => void) | undefined;
     listenForegroundMessages(
@@ -998,6 +1006,13 @@ export function App() {
         setSaveNotif(`${title}: ${body}`);
       },
       () => notifPrefsRef.current,
+      (route) => {
+        if (pinLockedRef.current) {
+          setPendingNotifRoute(route);
+        } else {
+          navigateNotifRouteRef.current(route);
+        }
+      },
     )
       .then((unsub) => {
         cleanup = unsub;
@@ -1008,6 +1023,16 @@ export function App() {
       cleanup?.();
     };
   }, [user, guestMode]);
+
+  useEffect(() => {
+    if (!pendingNotifRoute || (pinLocked && pinConfigured)) return;
+    const targetRoute = pendingNotifRoute;
+    setPendingNotifRoute(null);
+    const timer = window.setTimeout(() => {
+      navigateNotifRouteRef.current(targetRoute);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [pendingNotifRoute, pinLocked, pinConfigured]);
 
   useEffect(() => {
     const handleGlobalClick = (e: MouseEvent) => {
@@ -1583,6 +1608,71 @@ export function App() {
     setNotifModalOpen(false);
     setLogoutModalOpen(false);
   }
+
+  navigateNotifRouteRef.current = (route: NotificationRouteTarget) => {
+    closeAllFormModals();
+    setTabLoading(false);
+
+    const scrollToSelector = (selector: string) => {
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(selector);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 140);
+    };
+
+    switch (route) {
+      case 'add_transaction':
+        setTab('home');
+        setEditingTxId(null);
+        setTxType('expense');
+        setTxTitle('');
+        setTxAmount('');
+        setTxNote('');
+        setTxReceiptImage('');
+        setTxCategory('Makan');
+        setTxDate(new Date().toISOString().slice(0, 10));
+        setModalOpen(true);
+        return;
+      case 'transactions':
+        setTab('home');
+        scrollToSelector('[data-tour="transactions-card"]');
+        return;
+      case 'budget':
+        setTab('home');
+        scrollToSelector('[data-tour="budget-card"]');
+        return;
+      case 'recurring':
+        setTab('home');
+        scrollToSelector('[data-tour="recurring-section"]');
+        return;
+      case 'wallets':
+        setTab('wallets');
+        return;
+      case 'goals':
+        setTab('goals');
+        scrollToSelector('[data-tour="goals-section"]');
+        return;
+      case 'debts':
+        setTab('goals');
+        scrollToSelector('[data-tour="debts-section"]');
+        return;
+      case 'reports':
+        setTab('reports');
+        return;
+      case 'security':
+        setProfileModalOpen(true);
+        return;
+      case 'inbox':
+        setNotifModalOpen(true);
+        return;
+      case 'home':
+      default:
+        setTab('home');
+        return;
+    }
+  };
 
   function handleRequestPushNotification() {
     closeAllFormModals();

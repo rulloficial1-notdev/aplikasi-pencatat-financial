@@ -12,8 +12,14 @@ import {
   renderNotificationTemplate,
   type AdminTemplateSlot,
 } from './adminNotificationConfig';
-import { getDebtRemainingAmount } from './financeMath';
+import {
+  getDebtRemainingAmount,
+  resolveNotificationRoute,
+  type NotificationRouteTarget,
+} from './financeMath';
 import type { DebtItem, RecurringRule } from '../types/finance';
+
+export { resolveNotificationRoute, type NotificationRouteTarget };
 
 export type NotificationSoundMode = 'custom_audio' | 'tts' | 'standard';
 export type ReminderPeriod = 'pagi' | 'siang' | 'sore' | 'tes';
@@ -132,6 +138,7 @@ let lastDeliveredSignature = '';
 let lastDeliveredAt = 0;
 let lastTestNotifSentAt = 0;
 let isSendingTestNotif = false;
+let activeWebRouteHandler: ((route: NotificationRouteTarget) => void) | null = null;
 
 export function isNativeCapacitor(): boolean {
   return (
@@ -634,6 +641,7 @@ export async function scheduleDailyLocalNotifications(
           period: slot.period,
           speechText: content.speechText,
           soundMode: prefs.soundMode,
+          routeTarget: 'add_transaction' satisfies NotificationRouteTarget,
         },
         schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
       };
@@ -708,6 +716,7 @@ export async function sendTestNotification(
           period: 'tes',
           speechText,
           soundMode: prefs.soundMode,
+          routeTarget: 'home' satisfies NotificationRouteTarget,
         },
         schedule: { at: new Date(Date.now() + 1000), allowWhileIdle: true },
       };
@@ -869,7 +878,28 @@ export async function requestNotificationPermission(options?: {
 export async function listenForegroundMessages(
   onPayload: (title: string, body: string) => void,
   getPrefs: () => NotificationPreferences = loadNotificationPreferences,
+  onRouteNavigate?: (route: NotificationRouteTarget) => void,
 ): Promise<() => void> {
+  if (onRouteNavigate) {
+    activeWebRouteHandler = onRouteNavigate;
+  }
+
+  // Handle initial route if opened from Web SW notification click (/?notifRoute=...)
+  if (typeof window !== 'undefined' && onRouteNavigate) {
+    try {
+      const url = new URL(window.location.href);
+      const rawRoute = url.searchParams.get('notifRoute');
+      if (rawRoute) {
+        const resolved = resolveNotificationRoute({ routeTarget: rawRoute });
+        url.searchParams.delete('notifRoute');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        window.setTimeout(() => onRouteNavigate(resolved), 120);
+      }
+    } catch {
+      // Ignore malformed URL
+    }
+  }
+
   const handleIncoming = (
     title: string,
     body: string,
@@ -899,6 +929,19 @@ export async function listenForegroundMessages(
       const body = notification.body || 'Pengingat harian mencatat keuangan!';
       handleIncoming(title, body);
     }).catch(() => null);
+
+    const pushTapHandle = await PushNotifications.addListener(
+      'pushNotificationActionPerformed',
+      (action) => {
+        const notification = action.notification;
+        const route = resolveNotificationRoute({
+          routeTarget: notification.data?.routeTarget,
+          title: notification.title,
+          body: notification.body,
+        });
+        onRouteNavigate?.(route);
+      },
+    ).catch(() => null);
 
     const localHandle = await LocalNotifications.addListener('localNotificationReceived', (notification) => {
       // Skip duplicate foreground toast/audio right after sendTestNotification()
@@ -935,23 +978,52 @@ export async function listenForegroundMessages(
             lang: 'id-ID',
           });
         }
+        const route = resolveNotificationRoute({
+          routeTarget: notification.extra?.routeTarget,
+          id: notification.id,
+          title: notification.title,
+          body: notification.largeBody || notification.body,
+        });
+        onRouteNavigate?.(route);
       },
     ).catch(() => null);
 
     return () => {
+      if (activeWebRouteHandler === onRouteNavigate) activeWebRouteHandler = null;
       pushHandle?.remove().catch(() => {});
+      pushTapHandle?.remove().catch(() => {});
       localHandle?.remove().catch(() => {});
       localTapHandle?.remove().catch(() => {});
     };
   }
 
+  let swMessageHandler: ((event: MessageEvent) => void) | null = null;
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && onRouteNavigate) {
+    swMessageHandler = (event: MessageEvent) => {
+      const data = event.data as { type?: string; routeTarget?: unknown } | null;
+      if (data?.type === 'catatanku-notif-route') {
+        onRouteNavigate(resolveNotificationRoute({ routeTarget: data.routeTarget }));
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', swMessageHandler);
+  }
+
   const messaging = await getFirebaseMessaging();
-  if (!messaging) return () => {};
-  return onMessage(messaging, (payload) => {
-    const title = payload.notification?.title || 'Catatanku ID';
-    const body = payload.notification?.body || 'Pengingat harian mencatat keuangan!';
-    handleIncoming(title, body);
-  });
+  const unsubFcm = messaging
+    ? onMessage(messaging, (payload) => {
+        const title = payload.notification?.title || 'Catatanku ID';
+        const body = payload.notification?.body || 'Pengingat harian mencatat keuangan!';
+        handleIncoming(title, body);
+      })
+    : () => {};
+
+  return () => {
+    if (activeWebRouteHandler === onRouteNavigate) activeWebRouteHandler = null;
+    if (swMessageHandler && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.removeEventListener('message', swMessageHandler);
+    }
+    unsubFcm();
+  };
 }
 
 const ACTIVITY_ID_BASE: Record<ActivityNotificationKind, number> = {
@@ -964,6 +1036,18 @@ const ACTIVITY_ID_BASE: Record<ActivityNotificationKind, number> = {
   export: 6000,
   security: 6500,
   inbox: 9000,
+};
+
+const ACTIVITY_ROUTE_TARGET: Record<ActivityNotificationKind, NotificationRouteTarget> = {
+  transaction: 'transactions',
+  wallet: 'wallets',
+  budget: 'budget',
+  goal: 'goals',
+  debt: 'debts',
+  recurring: 'recurring',
+  export: 'reports',
+  security: 'security',
+  inbox: 'inbox',
 };
 
 let activitySeqCounter = 0;
@@ -980,6 +1064,7 @@ async function scheduleDingDeviceNotification(
   const cleanTitle = title.trim() || 'Catatanku ID';
   const cleanBody = body.trim() || 'Ada aktivitas baru di Catatanku ID.';
   const kind = options?.kind ?? 'transaction';
+  const routeTarget = ACTIVITY_ROUTE_TARGET[kind];
 
   if (isNativeCapacitor()) {
     try {
@@ -1002,6 +1087,7 @@ async function scheduleDingDeviceNotification(
             sound: 'ding_notifikasi.mp3',
             smallIcon: NOTIFICATION_SMALL_ICON,
             iconColor: NOTIFICATION_ICON_COLOR,
+            extra: { kind, routeTarget },
             schedule: { at: new Date(Date.now() + 200), allowWhileIdle: true },
           },
         ],
@@ -1014,12 +1100,22 @@ async function scheduleDingDeviceNotification(
 
   if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
     try {
-      new Notification(cleanTitle, {
+      const webNotif = new Notification(cleanTitle, {
         body: cleanBody,
         icon: '/app-icon.svg',
         tag: `catatanku-${kind}-${Date.now()}`,
+        data: { routeTarget },
         silent: true,
       });
+      webNotif.onclick = () => {
+        try {
+          window.focus();
+          webNotif.close();
+          activeWebRouteHandler?.(routeTarget);
+        } catch {
+          // Ignore focus errors
+        }
+      };
     } catch {
       // Abaikan jika browser memblokir Notification constructor
     }
@@ -1210,6 +1306,10 @@ export async function scheduleFinancialEventAlarms(
         sound: 'ding_notifikasi.mp3',
         smallIcon: NOTIFICATION_SMALL_ICON,
         iconColor: NOTIFICATION_ICON_COLOR,
+        extra: {
+          kind: item.kind,
+          routeTarget: (item.kind === 'debt' ? 'debts' : 'recurring') satisfies NotificationRouteTarget,
+        },
         schedule: {
           at: item.at,
           allowWhileIdle: true,

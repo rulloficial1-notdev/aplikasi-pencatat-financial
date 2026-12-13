@@ -464,3 +464,69 @@ export function mergeFinanceSnapshots(
     updatedAt: Math.max(localSnap.updatedAt, remoteSnap.updatedAt, Date.now()),
   };
 }
+
+export type NotificationRouteTarget =
+  | 'home'
+  | 'transactions'
+  | 'budget'
+  | 'recurring'
+  | 'reports'
+  | 'wallets'
+  | 'goals'
+  | 'debts'
+  | 'inbox'
+  | 'security'
+  | 'add_transaction';
+
+const VALID_ROUTE_TARGETS = new Set<NotificationRouteTarget>([
+  'home',
+  'transactions',
+  'budget',
+  'recurring',
+  'reports',
+  'wallets',
+  'goals',
+  'debts',
+  'inbox',
+  'security',
+  'add_transaction',
+]);
+
+export function resolveNotificationRoute(input: {
+  routeTarget?: unknown;
+  id?: number;
+  title?: string;
+  body?: string;
+}): NotificationRouteTarget {
+  if (
+    typeof input.routeTarget === 'string' &&
+    VALID_ROUTE_TARGETS.has(input.routeTarget as NotificationRouteTarget)
+  ) {
+    return input.routeTarget as NotificationRouteTarget;
+  }
+
+  const id = typeof input.id === 'number' ? input.id : -1;
+  if (id >= 201 && id <= 203) return 'add_transaction';
+  if (id === 901) return 'home';
+  if (id >= 3000 && id < 3500) return 'transactions';
+  if (id >= 3500 && id < 4000) return 'wallets';
+  if (id >= 4000 && id < 4500) return 'budget';
+  if (id >= 4500 && id < 5000) return 'goals';
+  if ((id >= 5000 && id < 5500) || (id >= 7000 && id < 7500)) return 'debts';
+  if ((id >= 5500 && id < 6000) || (id >= 7500 && id < 8000)) return 'recurring';
+  if (id >= 6000 && id < 6500) return 'reports';
+  if (id >= 6500 && id < 7000) return 'security';
+  if (id >= 9000 && id < 9500) return 'inbox';
+
+  const haystack = `${input.title || ''} ${input.body || ''}`.toLowerCase();
+  if (/(utang|piutang|jatuh tempo|cicil|lunas)/.test(haystack)) return 'debts';
+  if (/(target tabungan|wishlist|tabungan)/.test(haystack)) return 'goals';
+  if (/(anggaran|budget|batas belanja)/.test(haystack)) return 'budget';
+  if (/(dompet|saldo|transfer)/.test(haystack)) return 'wallets';
+  if (/(transaksi rutin|berulang|jadwal rutin)/.test(haystack)) return 'recurring';
+  if (/(ekspor|laporan|pdf|excel|xlsx|csv|backup|impor)/.test(haystack)) return 'reports';
+  if (/(pin|keamanan|profil|biometrik)/.test(haystack)) return 'security';
+  if (/(kotak masuk|admin|pengumuman|balasan|pesan baru|saran)/.test(haystack)) return 'inbox';
+  if (/(transaksi|catat)/.test(haystack)) return 'transactions';
+  return 'home';
+}

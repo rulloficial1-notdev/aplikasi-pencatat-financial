@@ -15,15 +15,50 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+const VALID_ROUTES = new Set([
+  'home',
+  'transactions',
+  'budget',
+  'recurring',
+  'reports',
+  'wallets',
+  'goals',
+  'debts',
+  'inbox',
+  'security',
+  'add_transaction',
+]);
+
+function inferSwRoute(payload) {
+  const rawTarget = payload && payload.data && payload.data.routeTarget;
+  if (typeof rawTarget === 'string' && VALID_ROUTES.has(rawTarget)) {
+    return rawTarget;
+  }
+  const title = (payload && payload.notification && payload.notification.title) || '';
+  const body = (payload && payload.notification && payload.notification.body) || '';
+  const hay = `${title} ${body}`.toLowerCase();
+  if (/(utang|piutang|jatuh tempo|cicil|lunas)/.test(hay)) return 'debts';
+  if (/(target tabungan|wishlist|tabungan)/.test(hay)) return 'goals';
+  if (/(anggaran|budget)/.test(hay)) return 'budget';
+  if (/(dompet|saldo|transfer)/.test(hay)) return 'wallets';
+  if (/(transaksi rutin|berulang)/.test(hay)) return 'recurring';
+  if (/(ekspor|laporan|pdf|excel|csv|backup)/.test(hay)) return 'reports';
+  if (/(pin|keamanan|profil)/.test(hay)) return 'security';
+  if (/(kotak masuk|admin|pengumuman|balasan|pesan)/.test(hay)) return 'inbox';
+  if (/(catat pengeluaran|catat pemasukan|pengingat)/.test(hay)) return 'add_transaction';
+  return 'inbox';
+}
+
 messaging.onBackgroundMessage((payload) => {
   const today = new Date().toISOString().slice(0, 10);
   const title = payload.notification?.title || 'Catatanku ID';
+  const routeTarget = inferSwRoute(payload);
   const options = {
     body: payload.notification?.body || 'Udah mencatat hari ini, Kak? Yuk catat pengeluaran atau pemasukanmu biar rapi.',
     icon: '/app-icon.svg',
     badge: '/app-icon.svg',
     tag: `daily-reminder-${today}`,
-    data: { url: '/' },
+    data: { url: `/?notifRoute=${encodeURIComponent(routeTarget)}`, routeTarget },
   };
   self.registration.showNotification(title, options);
 });
@@ -99,12 +134,22 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const notifData = event.notification && event.notification.data ? event.notification.data : {};
+  const routeTarget =
+    typeof notifData.routeTarget === 'string' && VALID_ROUTES.has(notifData.routeTarget)
+      ? notifData.routeTarget
+      : 'home';
+  const targetUrl = notifData.url || `/?notifRoute=${encodeURIComponent(routeTarget)}`;
+
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          client.postMessage({ type: 'catatanku-notif-route', routeTarget });
+          return client.focus();
+        }
       }
-      if (clients.openWindow) return clients.openWindow('/');
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     }),
   );
 });
