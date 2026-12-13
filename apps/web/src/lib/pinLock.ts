@@ -13,6 +13,10 @@ interface CatatankuSecurityPluginInterface {
     negativeButtonText?: string;
   }): Promise<{ authenticated: boolean; error?: string }>;
   consumePendingShortcutAction(): Promise<{ action: AppShortcutAction | null }>;
+  updateWidgetSummary(options: {
+    totalBalanceText: string;
+    todaySummaryText: string;
+  }): Promise<{ updated: boolean }>;
   addListener(
     eventName: 'shortcutAction',
     listenerFunc: (data: { action?: AppShortcutAction }) => void,
@@ -132,6 +136,18 @@ export async function consumePendingShortcutAction(): Promise<AppShortcutAction 
     return res?.action === 'expense' || res?.action === 'income' ? res.action : null;
   } catch {
     return null;
+  }
+}
+
+export async function updateHomeScreenWidget(
+  totalBalanceText: string,
+  todaySummaryText: string,
+): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await CatatankuSecurity.updateWidgetSummary({ totalBalanceText, todaySummaryText });
+  } catch {
+    // Ignore when widget is unavailable
   }
 }
 

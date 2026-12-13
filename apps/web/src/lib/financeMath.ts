@@ -1,8 +1,12 @@
 import type {
   Budget,
+  ContributionLogEntry,
+  CustomCategoriesConfig,
   DebtItem,
+  QuickTemplate,
   RecurringFrequency,
   RecurringRule,
+  SavingsGoal,
   Transaction,
   TransactionType,
   Wallet,
@@ -246,9 +250,9 @@ export function validateBackupPayload(raw: unknown): {
         }))
     : [];
 
-  const goals = Array.isArray(data.goals)
+  const goals: SavingsGoal[] = Array.isArray(data.goals)
     ? data.goals
-        .filter((g): g is { id: string; name: string; target: number; current: number } =>
+        .filter((g): g is SavingsGoal =>
           Boolean(g && typeof g === 'object' && typeof (g as { name?: unknown }).name === 'string'),
         )
         .map((g) => ({
@@ -256,6 +260,7 @@ export function validateBackupPayload(raw: unknown): {
           name: String(g.name),
           target: Math.max(1, Number(g.target) || 1),
           current: Math.max(0, Number(g.current) || 0),
+          ...(Array.isArray(g.history) ? { history: g.history as ContributionLogEntry[] } : {}),
         }))
     : [];
 
@@ -272,6 +277,7 @@ export function validateBackupPayload(raw: unknown): {
           ...(typeof d.paidAmount === 'number' ? { paidAmount: Math.max(0, d.paidAmount) } : {}),
           ...(d.note ? { note: String(d.note) } : {}),
           ...(d.walletId ? { walletId: String(d.walletId) } : {}),
+          ...(Array.isArray(d.history) ? { history: d.history as ContributionLogEntry[] } : {}),
         }))
     : [];
 
@@ -419,49 +425,126 @@ export interface FinanceSnapshotData {
   wallets: Wallet[];
   transactions: Transaction[];
   budgets: Budget[];
-  goals: Array<{ id: string; name: string; target: number; current: number }>;
+  goals: SavingsGoal[];
   debts: DebtItem[];
   recurring?: RecurringRule[];
+  customCategories?: CustomCategoriesConfig;
+  quickTemplates?: QuickTemplate[];
+  deletedIds?: Record<string, number>;
   updatedAt: number;
 }
 
-function mergeListById<T extends { id: string }>(preferred: T[], secondary: T[]): T[] {
+function mergeListById<T extends { id: string }>(
+  preferred: T[],
+  secondary: T[],
+  tombstones?: Record<string, number>,
+  secondaryUpdatedAt = 0,
+): T[] {
   const seen = new Set(preferred.map((item) => item.id));
-  const extras = secondary.filter((item) => !seen.has(item.id));
-  return [...preferred, ...extras];
+  const extras = secondary.filter((item) => {
+    if (seen.has(item.id)) return false;
+    const deletedAt = tombstones?.[item.id];
+    if (typeof deletedAt === 'number' && deletedAt >= secondaryUpdatedAt) {
+      return false;
+    }
+    return true;
+  });
+  return [...preferred, ...extras].filter((item) => {
+    const deletedAt = tombstones?.[item.id];
+    return typeof deletedAt !== 'number' || deletedAt < secondaryUpdatedAt;
+  });
+}
+
+function mergeTombstones(
+  a?: Record<string, number>,
+  b?: Record<string, number>,
+  now = Date.now(),
+): Record<string, number> {
+  const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+  const out: Record<string, number> = {};
+  for (const src of [a, b]) {
+    if (!src) continue;
+    for (const [id, ts] of Object.entries(src)) {
+      if (typeof ts === 'number' && Number.isFinite(ts) && now - ts <= maxAgeMs) {
+        out[id] = Math.max(out[id] || 0, ts);
+      }
+    }
+  }
+  return out;
 }
 
 /**
- * Menggabungkan perubahan offline lokal dengan snapshot cloud tanpa menimpa catatan dari perangkat lain.
+ * Menggabungkan perubahan offline lokal dengan snapshot cloud (mendukung tombstone deletedIds).
  */
 export function mergeFinanceSnapshots(
   localSnap: FinanceSnapshotData,
   remoteSnap: FinanceSnapshotData,
 ): FinanceSnapshotData {
+  const now = Date.now();
   const localIsNewer = localSnap.updatedAt >= remoteSnap.updatedAt;
   const newer = localIsNewer ? localSnap : remoteSnap;
   const older = localIsNewer ? remoteSnap : localSnap;
+  const tombstones = mergeTombstones(localSnap.deletedIds, remoteSnap.deletedIds, now);
 
-  const newerTxIds = new Set(newer.transactions.map((t) => t.id));
-  const olderOnlyTxs = older.transactions.filter((t) => !newerTxIds.has(t.id));
+  const newerTxFiltered = newer.transactions.filter((t) => {
+    const delAt = tombstones[t.id];
+    return typeof delAt !== 'number' || delAt <= newer.updatedAt;
+  });
+  const newerTxIds = new Set(newerTxFiltered.map((t) => t.id));
+  const olderOnlyTxs = older.transactions.filter((t) => {
+    if (newerTxIds.has(t.id)) return false;
+    const delAt = tombstones[t.id];
+    return typeof delAt !== 'number';
+  });
 
-  let mergedWallets = mergeListById(newer.wallets, older.wallets);
+  let mergedWallets = mergeListById(newer.wallets, older.wallets, tombstones, older.updatedAt);
   for (const extraTx of olderOnlyTxs) {
     mergedWallets = applyTransactionToWallets(mergedWallets, extraTx, false);
   }
 
-  const mergedTransactions = [...newer.transactions, ...olderOnlyTxs].sort((a, b) =>
-    (b.date || '').localeCompare(a.date || ''),
-  );
+  const mergedTransactions = [...newerTxFiltered, ...olderOnlyTxs]
+    .filter((t) => typeof tombstones[t.id] !== 'number')
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const mergedCustomCategories: CustomCategoriesConfig | undefined =
+    newer.customCategories || older.customCategories
+      ? {
+          expense: Array.from(
+            new Set([
+              ...(newer.customCategories?.expense || []),
+              ...(older.customCategories?.expense || []),
+            ]),
+          ),
+          income: Array.from(
+            new Set([
+              ...(newer.customCategories?.income || []),
+              ...(older.customCategories?.income || []),
+            ]),
+          ),
+        }
+      : undefined;
+
+  const mergedTemplates =
+    newer.quickTemplates || older.quickTemplates
+      ? mergeListById(
+          newer.quickTemplates || [],
+          older.quickTemplates || [],
+          tombstones,
+          older.updatedAt,
+        )
+      : undefined;
 
   return {
     wallets: mergedWallets,
     transactions: mergedTransactions,
-    budgets: mergeListById(newer.budgets, older.budgets),
-    goals: mergeListById(newer.goals, older.goals),
-    debts: mergeListById(newer.debts, older.debts),
-    recurring: mergeListById(newer.recurring || [], older.recurring || []),
-    updatedAt: Math.max(localSnap.updatedAt, remoteSnap.updatedAt, Date.now()),
+    budgets: mergeListById(newer.budgets, older.budgets, tombstones, older.updatedAt),
+    goals: mergeListById(newer.goals, older.goals, tombstones, older.updatedAt),
+    debts: mergeListById(newer.debts, older.debts, tombstones, older.updatedAt),
+    recurring: mergeListById(newer.recurring || [], older.recurring || [], tombstones, older.updatedAt),
+    ...(mergedCustomCategories ? { customCategories: mergedCustomCategories } : {}),
+    ...(mergedTemplates ? { quickTemplates: mergedTemplates } : {}),
+    ...(Object.keys(tombstones).length > 0 ? { deletedIds: tombstones } : {}),
+    updatedAt: Math.max(localSnap.updatedAt, remoteSnap.updatedAt, now),
   };
 }
 
@@ -581,4 +664,114 @@ export function computeMonthlyInsights(
     remainingDaysInMonth,
     dailySafeSpend,
   };
+}
+
+export type ForeignCurrencyCode = 'USD' | 'SGD' | 'MYR' | 'JPY' | 'EUR';
+
+export const FOREIGN_CURRENCY_RATES: Record<ForeignCurrencyCode, { label: string; defaultRate: number }> = {
+  USD: { label: 'US Dollar ($)', defaultRate: 16200 },
+  SGD: { label: 'Singapore Dollar (S$)', defaultRate: 12050 },
+  MYR: { label: 'Ringgit Malaysia (RM)', defaultRate: 3650 },
+  JPY: { label: 'Yen Jepang (¥)', defaultRate: 108 },
+  EUR: { label: 'Euro (€)', defaultRate: 17500 },
+};
+
+export function convertForeignToIdr(foreignAmount: number, rateIdr: number): number {
+  if (!Number.isFinite(foreignAmount) || !Number.isFinite(rateIdr) || foreignAmount <= 0 || rateIdr <= 0) {
+    return 0;
+  }
+  return Math.round(foreignAmount * rateIdr);
+}
+
+export function computeSplitBill(
+  totalAmount: number,
+  participantCount: number,
+): { sharePerPerson: number; receivableTotal: number } {
+  const safeTotal = Math.max(0, Math.round(totalAmount));
+  const count = Math.max(2, Math.floor(participantCount || 2));
+  const sharePerPerson = Math.round(safeTotal / count);
+  const receivableTotal = Math.max(0, safeTotal - sharePerPerson);
+  return { sharePerPerson, receivableTotal };
+}
+
+/**
+ * Parser aritmetika aman (tanpa eval) untuk kalkulator cepat seperti "50000+15000*2" atau "75000/3".
+ */
+export function evaluateQuickCalculator(expression: string): number | null {
+  let cleaned = expression
+    .replace(/x/gi, '*')
+    .replace(/:/g, '/')
+    .replace(/\s+/g, '');
+  // Dukung pemisah ribuan format Indonesia (mis. 15.000 atau 1.500.000) tanpa merusak desimal seperti 1.5
+  while (/\d\.\d{3}(?!\d)/.test(cleaned)) {
+    cleaned = cleaned.replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2');
+  }
+  cleaned = cleaned.replace(/,/g, '.');
+  if (!cleaned || !/^[0-9+\-*/().]+$/.test(cleaned)) return null;
+
+  let pos = 0;
+
+  function parseExpression(): number | null {
+    let val = parseTerm();
+    if (val === null) return null;
+    while (pos < cleaned.length) {
+      const op = cleaned[pos];
+      if (op !== '+' && op !== '-') break;
+      pos++;
+      const rhs = parseTerm();
+      if (rhs === null) return null;
+      val = op === '+' ? val + rhs : val - rhs;
+    }
+    return val;
+  }
+
+  function parseTerm(): number | null {
+    let val = parseFactor();
+    if (val === null) return null;
+    while (pos < cleaned.length) {
+      const op = cleaned[pos];
+      if (op !== '*' && op !== '/') break;
+      pos++;
+      const rhs = parseFactor();
+      if (rhs === null) return null;
+      if (op === '/' && rhs === 0) return null;
+      val = op === '*' ? val * rhs : val / rhs;
+    }
+    return val;
+  }
+
+  function parseFactor(): number | null {
+    if (cleaned[pos] === '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (cleaned[pos] === '-') {
+      pos++;
+      const inner = parseFactor();
+      return inner === null ? null : -inner;
+    }
+    if (cleaned[pos] === '(') {
+      pos++;
+      const inner = parseExpression();
+      if (inner === null || cleaned[pos] !== ')') return null;
+      pos++;
+      return inner;
+    }
+    const start = pos;
+    let sawDot = false;
+    while (pos < cleaned.length && (/[0-9]/.test(cleaned[pos]) || cleaned[pos] === '.')) {
+      if (cleaned[pos] === '.') {
+        if (sawDot) return null;
+        sawDot = true;
+      }
+      pos++;
+    }
+    if (pos === start) return null;
+    const num = Number(cleaned.slice(start, pos));
+    return Number.isFinite(num) ? num : null;
+  }
+
+  const res = parseExpression();
+  if (res === null || pos !== cleaned.length || !Number.isFinite(res) || res < 0) return null;
+  return Math.round(res);
 }

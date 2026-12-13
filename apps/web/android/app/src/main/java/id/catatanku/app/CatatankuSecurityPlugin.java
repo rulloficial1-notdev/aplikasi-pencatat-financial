@@ -56,6 +56,14 @@ public class CatatankuSecurityPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void updateWidgetSummary(PluginCall call) {
+        String totalBalanceText = call.getString("totalBalanceText", "Rp 0");
+        String todaySummaryText = call.getString("todaySummaryText", "Hari ini: +Rp 0  |  -Rp 0");
+        CatatankuWidgetProvider.saveAndUpdateWidgets(getContext(), totalBalanceText, todaySummaryText);
+        call.resolve(new JSObject().put("updated", true));
+    }
+
+    @PluginMethod
     public void isBiometricAvailable(PluginCall call) {
         Context ctx = getContext();
         if (ctx == null) {

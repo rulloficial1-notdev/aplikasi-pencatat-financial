@@ -27,11 +27,20 @@ export interface Budget {
   accent: 'sky' | 'pink';
 }
 
+export interface ContributionLogEntry {
+  id: string;
+  date: string;
+  amount: number;
+  walletId?: string;
+  walletName?: string;
+}
+
 export interface SavingsGoal {
   id: string;
   name: string;
   target: number;
   current: number;
+  history?: ContributionLogEntry[];
 }
 
 export interface DebtItem {
@@ -44,6 +53,7 @@ export interface DebtItem {
   dueDate: string;
   note?: string;
   walletId?: string;
+  history?: ContributionLogEntry[];
 }
 
 export interface QuickTemplate {

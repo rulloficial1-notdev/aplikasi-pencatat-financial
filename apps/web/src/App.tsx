@@ -3,8 +3,11 @@ import {
   ArrowLeftRight,
   Bell,
   Briefcase,
+  Calculator,
   Camera,
+  Check,
   Coffee,
+  Download,
   Eye,
   EyeOff,
   Fingerprint,
@@ -19,12 +22,14 @@ import {
   PieChart,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sun,
   Target,
   Trash2,
   User as UserIcon,
+  Users,
   Utensils,
   Wallet as WalletIcon,
   Wrench,
@@ -37,7 +42,7 @@ import {
   TrendingUp,
   TrendingDown,
 } from 'lucide-react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
@@ -66,23 +71,28 @@ import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import {
   applyTransactionToWallets,
   createEmptyFinanceSnapshot,
-  estimateSnapshotBytes,
   flushPendingFinanceWrite,
   hydrateFinanceSnapshot,
   loadLocalFinanceSnapshot,
   persistFinanceSnapshot,
   subscribeFinanceSnapshot,
+  wipeUserAccountCloudData,
 } from './lib/financeSync';
 import {
   advanceRecurringDate,
   applyPartialDebtPayment,
   computeMonthlyBudgetSpend,
+  computeSplitBill,
+  convertForeignToIdr,
+  evaluateQuickCalculator,
   filterTransactions,
+  FOREIGN_CURRENCY_RATES,
   getCurrentMonthKey,
   maskMoneyDisplay,
   processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
+  type ForeignCurrencyCode,
 } from './lib/financeMath';
 import {
   clearUserPin,
@@ -93,6 +103,7 @@ import {
   listenAppShortcuts,
   saveUserPin,
   setBiometricEnabled,
+  updateHomeScreenWidget,
 } from './lib/pinLock';
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
 import { parseCsvTransactions } from './lib/exportBuilders';
@@ -427,12 +438,38 @@ export function App() {
   const [goals, setGoals] = useState<typeof INITIAL_GOALS>([]);
   const [budgets, setBudgets] = useState<typeof INITIAL_BUDGETS>([]);
   const [recurring, setRecurring] = useState<RecurringRule[]>([]);
+  const [customCategories, setCustomCategories] = useState<CustomCategoriesConfig>({
+    expense: [],
+    income: [],
+  });
+  const [quickTemplates, setQuickTemplates] = useState<QuickTemplate[]>(() => QUICK_TEMPLATES);
+  const [deletedIds, setDeletedIds] = useState<Record<string, number>>({});
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
 
   const mutationSeqRef = useRef(0);
-  const financeRef = useRef({ wallets, transactions, budgets, goals, debts, recurring });
-  financeRef.current = { wallets, transactions, budgets, goals, debts, recurring };
+  const financeRef = useRef({
+    wallets,
+    transactions,
+    budgets,
+    goals,
+    debts,
+    recurring,
+    customCategories,
+    quickTemplates,
+    deletedIds,
+  });
+  financeRef.current = {
+    wallets,
+    transactions,
+    budgets,
+    goals,
+    debts,
+    recurring,
+    customCategories,
+    quickTemplates,
+    deletedIds,
+  };
 
   useEffect(() => {
     if (!authReady || (!user && !guestMode)) return;
@@ -488,6 +525,15 @@ export function App() {
       setGoals(snapshot.goals);
       setDebts(snapshot.debts);
       setRecurring(rules);
+      if (snapshot.customCategories) {
+        setCustomCategories(snapshot.customCategories);
+      }
+      if (Array.isArray(snapshot.quickTemplates) && snapshot.quickTemplates.length > 0) {
+        setQuickTemplates(snapshot.quickTemplates);
+      }
+      if (snapshot.deletedIds) {
+        setDeletedIds(snapshot.deletedIds);
+      }
       if (snapshot.wallets.length > 0) {
         setTxWalletId((prev) =>
           snapshot.wallets.some((w) => w.id === prev) ? prev : snapshot.wallets[0].id,
@@ -538,6 +584,9 @@ export function App() {
       goals: typeof INITIAL_GOALS;
       debts: DebtItem[];
       recurring?: RecurringRule[];
+      customCategories?: CustomCategoriesConfig;
+      quickTemplates?: QuickTemplate[];
+      deletedIds?: Record<string, number>;
     },
     apiOperation?: () => Promise<unknown>,
   ) {
@@ -546,6 +595,9 @@ export function App() {
     const payload = {
       ...next,
       recurring: next.recurring ?? financeRef.current.recurring,
+      customCategories: next.customCategories ?? financeRef.current.customCategories,
+      quickTemplates: next.quickTemplates ?? financeRef.current.quickTemplates,
+      deletedIds: next.deletedIds ?? financeRef.current.deletedIds,
     };
     try {
       const saved = await persistFinanceSnapshot(user ? user.uid : null, payload, apiOperation);
@@ -555,6 +607,11 @@ export function App() {
       setGoals(saved.goals);
       setDebts(saved.debts);
       setRecurring(Array.isArray(saved.recurring) ? saved.recurring : []);
+      if (saved.customCategories) setCustomCategories(saved.customCategories);
+      if (Array.isArray(saved.quickTemplates) && saved.quickTemplates.length > 0) {
+        setQuickTemplates(saved.quickTemplates);
+      }
+      if (saved.deletedIds) setDeletedIds(saved.deletedIds);
       return saved;
     } finally {
       setIsSavingRecord(false);
@@ -702,12 +759,7 @@ export function App() {
   const [editingDebtTarget, setEditingDebtTarget] = useState<DebtItem | null>(null);
   const [partialDebtTarget, setPartialDebtTarget] = useState<DebtItem | null>(null);
   const [partialDebtAmount, setPartialDebtAmount] = useState('');
-  const [customCategories, setCustomCategories] = useState<CustomCategoriesConfig>({
-    expense: [],
-    income: [],
-  });
   const [newCategoryInput, setNewCategoryInput] = useState('');
-  const [quickTemplates, setQuickTemplates] = useState<QuickTemplate[]>(() => QUICK_TEMPLATES);
   const [quickTplModalOpen, setQuickTplModalOpen] = useState(false);
   const [newQuickTitle, setNewQuickTitle] = useState('');
   const [newQuickAmount, setNewQuickAmount] = useState('');
@@ -717,7 +769,18 @@ export function App() {
   const [txFilterType, setTxFilterType] = useState<TransactionType | 'all'>('all');
   const [txFilterWallet, setTxFilterWallet] = useState<string>('all');
   const [txFilterMonth, setTxFilterMonth] = useState<string>('all');
+  const [txSortMode, setTxSortMode] = useState<'newest' | 'highest' | 'lowest'>('newest');
+  const [txSelectMode, setTxSelectMode] = useState(false);
+  const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
   const [txVisibleCount, setTxVisibleCount] = useState(15);
+  const [txToolPanel, setTxToolPanel] = useState<'none' | 'calc' | 'fx' | 'split'>('none');
+  const [calcExpr, setCalcExpr] = useState('');
+  const [fxCurrency, setFxCurrency] = useState<ForeignCurrencyCode>('USD');
+  const [fxAmount, setFxAmount] = useState('');
+  const [fxRate, setFxRate] = useState(String(FOREIGN_CURRENCY_RATES.USD.defaultRate));
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitPeople, setSplitPeople] = useState('2');
+  const [splitPersonName, setSplitPersonName] = useState('');
 
   useEffect(() => {
     if (!authReady || (!user && !guestMode)) return;
@@ -761,6 +824,12 @@ export function App() {
     } catch {
       // Ignore
     }
+    if (user || guestMode) {
+      void commitFinanceChange({
+        ...financeRef.current,
+        customCategories: next,
+      }).catch(() => {});
+    }
   }
 
   function persistQuickTemplates(next: QuickTemplate[]) {
@@ -770,6 +839,12 @@ export function App() {
       localStorage.setItem(`catatku_quick_templates_v1_${uidKey}`, JSON.stringify(next));
     } catch {
       // Ignore
+    }
+    if (user || guestMode) {
+      void commitFinanceChange({
+        ...financeRef.current,
+        quickTemplates: next,
+      }).catch(() => {});
     }
   }
 
@@ -1203,16 +1278,21 @@ export function App() {
   const [txToWalletId, setTxToWalletId] = useState(INITIAL_WALLETS[1].id);
 
   const currentMonthKey = getCurrentMonthKey();
-  const filteredTransactions = useMemo(
-    () =>
-      filterTransactions(transactions, {
-        query: txSearchQuery,
-        type: txFilterType,
-        walletId: txFilterWallet,
-        monthKey: txFilterMonth,
-      }),
-    [transactions, txSearchQuery, txFilterType, txFilterWallet, txFilterMonth],
-  );
+  const filteredTransactions = useMemo(() => {
+    const base = filterTransactions(transactions, {
+      query: txSearchQuery,
+      type: txFilterType,
+      walletId: txFilterWallet,
+      monthKey: txFilterMonth,
+    });
+    if (txSortMode === 'highest') {
+      return [...base].sort((a, b) => b.amount - a.amount);
+    }
+    if (txSortMode === 'lowest') {
+      return [...base].sort((a, b) => a.amount - b.amount);
+    }
+    return base;
+  }, [transactions, txSearchQuery, txFilterType, txFilterWallet, txFilterMonth, txSortMode]);
 
   const totalBalance = wallets.reduce((acc, w) => acc + w.balance, 0);
   const totalIncome = transactions
@@ -1283,6 +1363,27 @@ export function App() {
     if (!user && !guestMode) return;
     void scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, false);
   }, [user, guestMode, financialSnapshot, notifPrefs]);
+
+  useEffect(() => {
+    if (!user && !guestMode) return;
+    const balText = hideBalances ? 'Rp ••••••' : formatRupiah(financialSnapshot.totalBalance);
+    const summaryText = hideBalances
+      ? 'Mode privasi aktif'
+      : `Hari ini: +${formatRupiah(financialSnapshot.todayIncome)}  |  -${formatRupiah(financialSnapshot.todayExpense)}`;
+    void updateHomeScreenWidget(balText, summaryText);
+  }, [user, guestMode, financialSnapshot, hideBalances]);
+
+  useEffect(() => {
+    const onChecked = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ upToDate?: boolean; versionName?: string }>).detail;
+      if (detail?.upToDate) {
+        setPlayPopupDing(false);
+        setSaveNotif(`Catatanku ID v${detail.versionName || '2.0.13'} sudah versi terbaru!`);
+      }
+    };
+    window.addEventListener('catatanku-update-checked', onChecked);
+    return () => window.removeEventListener('catatanku-update-checked', onChecked);
+  }, []);
 
   useEffect(() => {
     if (!user && !guestMode) return;
@@ -1434,6 +1535,8 @@ export function App() {
     setTxDate(tx.date);
     setTxNote(tx.note || '');
     setTxReceiptImage(tx.receiptImage || '');
+    setTxToolPanel('none');
+    setSplitEnabled(false);
     setTxWalletId(tx.walletId);
     if (tx.toWalletId) {
       setTxToWalletId(tx.toWalletId);
@@ -1516,23 +1619,54 @@ export function App() {
       ...(txReceiptImage ? { receiptImage: txReceiptImage } : {}),
     };
 
-    if (txReceiptImage) {
-      const candidateSize =
-        estimateSnapshotBytes(financeRef.current) +
-        (typeof TextEncoder !== 'undefined'
-          ? new TextEncoder().encode(txReceiptImage).length
-          : txReceiptImage.length);
-      if (candidateSize > 850_000) {
-        setErrorNotif(
-          'Kapasitas penyimpanan cloud hampir penuh (batas 1 MB Firestore). Hapus beberapa foto struk lama sebelum melampirkan foto baru.',
-        );
-        return;
-      }
+    if (txReceiptImage && txReceiptImage.length > 260_000) {
+      setErrorNotif('Ukuran foto struk terlalu besar. Pilih gambar lain yang lebih ringan.');
+      return;
     }
 
     try {
       if (editingTxId) {
         await updateTransaction(editingTxId, payload);
+      } else if (splitEnabled && txType === 'expense') {
+        const people = Math.max(2, parseInt(splitPeople, 10) || 2);
+        const splitRes = computeSplitBill(amount, people);
+        const friendName = splitPersonName.trim() || `Patungan (${people - 1} orang)`;
+        const dueDt = new Date();
+        dueDt.setDate(dueDt.getDate() + 7);
+        const dueIso = dueDt.toISOString().slice(0, 10);
+
+        const current = financeRef.current;
+        const tx: Transaction = {
+          ...payload,
+          id: 't-' + Date.now(),
+          note: payload.note
+            ? `${payload.note} • Patungan ${people} org`
+            : `Patungan ${people} org (bagianmu ${formatRupiah(splitRes.sharePerPerson)})`,
+        };
+        const receivableDebt: DebtItem = {
+          id: 'd-split-' + Date.now(),
+          person: friendName,
+          amount: splitRes.receivableTotal,
+          kind: 'receivable',
+          paid: false,
+          dueDate: dueIso,
+          note: `Patungan: ${payload.title} (${formatRupiah(amount)} ÷ ${people})`,
+          walletId: payload.walletId,
+        };
+        const nextWallets = applyTransactionToWallets(current.wallets, tx, false);
+        const nextTransactions = [tx, ...current.transactions];
+        await commitFinanceChange({
+          ...current,
+          wallets: nextWallets,
+          transactions: nextTransactions,
+          debts: [receivableDebt, ...current.debts],
+        });
+        notifyActivityChange(
+          `Catat & Piutang patungan ${formatRupiah(splitRes.receivableTotal)} dibuat!`,
+          `Patungan Tersimpan: ${tx.title}`,
+          `Keluar ${formatRupiah(amount)} + Piutang ${friendName} ${formatRupiah(splitRes.receivableTotal)}.`,
+          'transaction',
+        );
       } else {
         await addTransaction(payload);
       }
@@ -1541,6 +1675,11 @@ export function App() {
       setTxAmount('');
       setTxNote('');
       setTxReceiptImage('');
+      setTxToolPanel('none');
+      setSplitEnabled(false);
+      setSplitPersonName('');
+      setCalcExpr('');
+      setFxAmount('');
       setModalOpen(false);
     } catch (err: unknown) {
       setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi ke server.');
@@ -1551,12 +1690,14 @@ export function App() {
     const current = financeRef.current;
     const nextWallets = applyTransactionToWallets(current.wallets, tx, true);
     const nextTransactions = current.transactions.filter((item) => item.id !== tx.id);
+    const nextDeleted = { ...(current.deletedIds || {}), [tx.id]: Date.now() };
     try {
       await commitFinanceChange(
         {
           ...current,
           wallets: nextWallets,
           transactions: nextTransactions,
+          deletedIds: nextDeleted,
         },
         () => apiClient.deleteTransaction(tx.id),
       );
@@ -1576,18 +1717,57 @@ export function App() {
     }
   }
 
+  async function handleBatchDeleteTx(ids: string[]) {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const current = financeRef.current;
+    const toRemove = current.transactions.filter((t) => idSet.has(t.id));
+    if (toRemove.length === 0) return;
+    let nextWallets = current.wallets;
+    for (const tx of toRemove) {
+      nextWallets = applyTransactionToWallets(nextWallets, tx, true);
+    }
+    const now = Date.now();
+    const nextDeleted = { ...(current.deletedIds || {}) };
+    for (const id of ids) {
+      nextDeleted[id] = now;
+    }
+    const nextTransactions = current.transactions.filter((t) => !idSet.has(t.id));
+    try {
+      await commitFinanceChange({
+        ...current,
+        wallets: nextWallets,
+        transactions: nextTransactions,
+        deletedIds: nextDeleted,
+      });
+      setSelectedTxIds([]);
+      setTxSelectMode(false);
+      notifyActivityChange(
+        `${toRemove.length} transaksi terpilih berhasil dihapus!`,
+        'Hapus Massal Transaksi',
+        `${toRemove.length} catatan dihapus dan saldo dompet disesuaikan.`,
+        'transaction',
+      );
+    } catch (err: unknown) {
+      setErrorNotif(err instanceof Error ? err.message : 'Gagal menghapus beberapa transaksi.');
+    }
+  }
+
   async function handleUndoDelete() {
     if (!undoTx) return;
     const restoreTx = undoTx;
     const current = financeRef.current;
     const nextWallets = applyTransactionToWallets(current.wallets, restoreTx, false);
     const nextTransactions = [restoreTx, ...current.transactions];
+    const nextDeleted = { ...(current.deletedIds || {}) };
+    delete nextDeleted[restoreTx.id];
     try {
       await commitFinanceChange(
         {
           ...current,
           wallets: nextWallets,
           transactions: nextTransactions,
+          deletedIds: nextDeleted,
         },
         () => apiClient.createTransaction(restoreTx),
       );
@@ -2659,15 +2839,125 @@ export function App() {
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1">
+                        <div className="inline-flex items-center gap-1 rounded-full bg-[#F4FAFF] border border-[#B8E0F6] p-0.5">
+                          {(
+                            [
+                              { id: 'newest', label: 'Terbaru' },
+                              { id: 'highest', label: 'Terbesar' },
+                              { id: 'lowest', label: 'Terkecil' },
+                            ] as const
+                          ).map((mode) => (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => setTxSortMode(mode.id)}
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
+                                txSortMode === mode.id
+                                  ? 'bg-[#1E3A5F] text-white shadow-xs'
+                                  : 'text-[#0369A1] hover:bg-white/70'
+                              }`}
+                            >
+                              {mode.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTxSelectMode((v) => !v);
+                            setSelectedTxIds([]);
+                          }}
+                          className={`px-3 py-1 rounded-full text-[10px] font-extrabold border transition ${
+                            txSelectMode
+                              ? 'bg-[#FFB7D5]/40 border-[#DB2777] text-[#9D174D]'
+                              : 'bg-[#FFF0F6] border-[#FFB7D5] text-[#9D174D] hover:bg-pink-100'
+                          }`}
+                        >
+                          {txSelectMode ? 'Batal Pilih' : 'Pilih Banyak'}
+                        </button>
+                      </div>
+
+                      {txSelectMode && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF0F6] border-2 border-[#FFB7D5] px-3 py-2">
+                          <span className="text-[11px] font-extrabold text-[#9D174D]">
+                            {selectedTxIds.length} transaksi dipilih
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const visibleIds = filteredTransactions
+                                  .slice(0, txVisibleCount)
+                                  .map((t) => t.id);
+                                setSelectedTxIds((prev) =>
+                                  prev.length === visibleIds.length ? [] : visibleIds,
+                                );
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-white border border-[#FFB7D5] text-[10px] font-bold text-[#1E3A5F]"
+                            >
+                              Pilih Semua
+                            </button>
+                            <button
+                              type="button"
+                              disabled={selectedTxIds.length === 0}
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: `Hapus ${selectedTxIds.length} transaksi terpilih?`,
+                                  description: 'Saldo dompet terkait akan disesuaikan otomatis.',
+                                  confirmLabel: 'Hapus Semua',
+                                  onConfirm: async () => {
+                                    const targetIds = [...selectedTxIds];
+                                    setConfirmAction(null);
+                                    await handleBatchDeleteTx(targetIds);
+                                  },
+                                })
+                              }
+                              className="px-3 py-1 rounded-full bg-[#DB2777] disabled:opacity-45 text-white text-[10px] font-extrabold shadow-xs"
+                            >
+                              Hapus ({selectedTxIds.length})
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       {filteredTransactions.slice(0, txVisibleCount).map((tx) => {
                         const walletName =
                           wallets.find((w) => w.id === tx.walletId)?.name || 'Dompet';
+                        const isSelected = selectedTxIds.includes(tx.id);
                         return (
                           <div
                             key={tx.id}
-                            className="flex items-center justify-between gap-2.5 rounded-2xl bg-[#F8FCFF] border border-[#B8E0F6]/80 p-3 hover:border-[#FFB7D5] hover:bg-white transition shadow-[0_1px_2px_rgba(30,58,95,0.04)]"
+                            onClick={
+                              txSelectMode
+                                ? () =>
+                                    setSelectedTxIds((prev) =>
+                                      prev.includes(tx.id)
+                                        ? prev.filter((id) => id !== tx.id)
+                                        : [...prev, tx.id],
+                                    )
+                                : undefined
+                            }
+                            className={`flex items-center justify-between gap-2.5 rounded-2xl border p-3 transition shadow-[0_1px_2px_rgba(30,58,95,0.04)] ${
+                              txSelectMode && isSelected
+                                ? 'bg-[#FFF0F6] border-[#DB2777] cursor-pointer'
+                                : txSelectMode
+                                ? 'bg-[#F8FCFF] border-[#B8E0F6]/80 hover:border-[#FFB7D5] cursor-pointer'
+                                : 'bg-[#F8FCFF] border-[#B8E0F6]/80 hover:border-[#FFB7D5] hover:bg-white'
+                            }`}
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
+                              {txSelectMode && (
+                                <span
+                                  className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
+                                    isSelected
+                                      ? 'bg-[#DB2777] border-[#DB2777] text-white'
+                                      : 'bg-white border-[#B8E0F6]'
+                                  }`}
+                                >
+                                  {isSelected && <Check className="w-3 h-3" />}
+                                </span>
+                              )}
                               <div
                                 className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#1E3A5F]/20 ${
                                   tx.type === 'income'
@@ -3172,9 +3462,27 @@ export function App() {
                     try {
                       const current = financeRef.current;
                       const nextPaid = !d.paid;
+                      const paidDelta = Math.max(0, d.amount - (d.paidAmount || 0));
+                      const nextHistory =
+                        nextPaid && paidDelta > 0
+                          ? [
+                              {
+                                id: 'h-' + Date.now(),
+                                date: new Date().toISOString().slice(0, 10),
+                                amount: paidDelta,
+                                note: 'Dilunasi penuh',
+                              },
+                              ...(d.history || []),
+                            ]
+                          : d.history;
                       const nextDebts = current.debts.map((item) =>
                         item.id === d.id
-                          ? { ...item, paid: nextPaid, paidAmount: nextPaid ? item.amount : 0 }
+                          ? {
+                              ...item,
+                              paid: nextPaid,
+                              paidAmount: nextPaid ? item.amount : 0,
+                              ...(nextHistory ? { history: nextHistory } : {}),
+                            }
                           : item,
                       );
                       await commitFinanceChange(
@@ -3979,6 +4287,20 @@ export function App() {
               </button>
             </div>
 
+            {isNativeCapacitor() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileModalOpen(false);
+                  window.dispatchEvent(new Event('catatanku-check-update'));
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border-2 border-[#B8E0F6] font-bold text-xs transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Cek Pembaruan APK Terbaru
+              </button>
+            )}
+
             <button
               type="button"
               onClick={startInteractiveTour}
@@ -4014,6 +4336,135 @@ export function App() {
                 {systemControl.donationTitle || 'Traktir Es Matcha Developer (QRIS)'}
               </button>
             )}
+
+            <div className="rounded-2xl bg-[#FFF9E6]/90 border-2 border-[#FFB7D5] p-3 space-y-2">
+              <p className="text-[11px] font-extrabold text-[#1E3A5F] flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 text-[#DB2777]" />
+                Zona Reset &amp; Privasi Data
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileModalOpen(false);
+                    setConfirmAction({
+                      title: 'Kosongkan semua catatan keuangan?',
+                      description:
+                        'Semua transaksi, anggaran, target, utang/piutang, dan aturan rutin akan dihapus, serta saldo semua dompet di-nol-kan.',
+                      confirmLabel: 'Reset Data',
+                      onConfirm: async () => {
+                        setConfirmAction(null);
+                        try {
+                          const current = financeRef.current;
+                          const nowTs = Date.now();
+                          const nextDeleted: Record<string, number> = {
+                            ...(current.deletedIds || {}),
+                          };
+                          for (const tx of current.transactions) nextDeleted[tx.id] = nowTs;
+                          for (const b of current.budgets) nextDeleted[b.id] = nowTs;
+                          for (const g of current.goals) nextDeleted[g.id] = nowTs;
+                          for (const d of current.debts) nextDeleted[d.id] = nowTs;
+                          for (const r of current.recurring) nextDeleted[r.id] = nowTs;
+                          const zeroWallets = current.wallets.map((w) => ({
+                            ...w,
+                            balance: 0,
+                          }));
+                          await commitFinanceChange({
+                            ...current,
+                            wallets: zeroWallets,
+                            transactions: [],
+                            budgets: [],
+                            goals: [],
+                            debts: [],
+                            recurring: [],
+                            deletedIds: nextDeleted,
+                          });
+                          notifyActivityChange('Semua catatan keuangan berhasil di-reset ke nol!');
+                        } catch (err: unknown) {
+                          setErrorNotif(
+                            err instanceof Error
+                              ? err.message
+                              : 'Gagal mereset catatan keuangan.',
+                          );
+                        }
+                      },
+                    });
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-amber-50 text-[#1E3A5F] border border-[#FFB7D5] font-bold text-[11px] transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                  Kosongkan Catatan
+                </button>
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileModalOpen(false);
+                      setConfirmAction({
+                        title: 'Hapus akun & seluruh data permanen?',
+                        description:
+                          'Seluruh data cloud Firestore milik akun ini dan akun login Firebase Anda akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.',
+                        confirmLabel: 'Hapus Akun',
+                        onConfirm: async () => {
+                          setConfirmAction(null);
+                          try {
+                            const uid = user.uid;
+                            await wipeUserAccountCloudData(uid);
+                            await deleteUser(user);
+                            try {
+                              localStorage.removeItem(`catatku_custom_categories_v1_${uid}`);
+                              localStorage.removeItem(`catatku_quick_templates_v1_${uid}`);
+                            } catch {
+                              // Ignore storage cleanup failures.
+                            }
+                            const empty = createEmptyFinanceSnapshot();
+                            financeRef.current = {
+                              wallets: empty.wallets,
+                              transactions: empty.transactions,
+                              budgets: empty.budgets,
+                              goals: empty.goals,
+                              debts: empty.debts,
+                              recurring: empty.recurring || [],
+                              customCategories: { expense: [], income: [] },
+                              quickTemplates: QUICK_TEMPLATES,
+                              deletedIds: {},
+                            };
+                            setWallets(empty.wallets);
+                            setTransactions(empty.transactions);
+                            setBudgets(empty.budgets);
+                            setGoals(empty.goals);
+                            setDebts(empty.debts);
+                            setRecurring(empty.recurring || []);
+                            setDeletedIds({});
+                            setSaveNotif('Akun dan seluruh data berhasil dihapus permanen.');
+                          } catch (err: unknown) {
+                            const code =
+                              typeof err === 'object' && err !== null && 'code' in err
+                                ? String((err as { code?: unknown }).code)
+                                : '';
+                            if (code === 'auth/requires-recent-login') {
+                              setErrorNotif(
+                                'Untuk keamanan, silakan keluar akun lalu masuk kembali terlebih dahulu sebelum menghapus akun permanen.',
+                              );
+                            } else {
+                              setErrorNotif(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Gagal menghapus akun permanen.',
+                              );
+                            }
+                          }
+                        },
+                      });
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus Akun
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="pt-2 border-t border-slate-100">
               <button
@@ -4242,7 +4693,16 @@ export function App() {
               }
               const target = partialDebtTarget;
               const current = financeRef.current;
-              const updatedDebt = applyPartialDebtPayment(target, amt);
+              const updatedBase = applyPartialDebtPayment(target, amt);
+              const historyEntry = {
+                id: 'h-' + Date.now(),
+                date: new Date().toISOString().slice(0, 10),
+                amount: amt,
+              };
+              const updatedDebt: DebtItem = {
+                ...updatedBase,
+                history: [historyEntry, ...(target.history || [])],
+              };
               const nextDebts = current.debts.map((item) =>
                 item.id === target.id ? updatedDebt : item,
               );
@@ -4629,26 +5089,40 @@ export function App() {
               const target = depositGoalTarget;
               try {
                 const current = financeRef.current;
+                const sourceWallet = depositFromWalletId
+                  ? current.wallets.find((w) => w.id === depositFromWalletId)
+                  : undefined;
+                const historyEntry = {
+                  id: 'h-' + Date.now(),
+                  date: new Date().toISOString().slice(0, 10),
+                  amount: amt,
+                  ...(sourceWallet
+                    ? { walletId: sourceWallet.id, walletName: sourceWallet.name }
+                    : { walletName: 'Progres Saja' }),
+                };
                 const nextGoals = current.goals.map((item) =>
-                  item.id === target.id ? { ...item, current: item.current + amt } : item,
+                  item.id === target.id
+                    ? {
+                        ...item,
+                        current: item.current + amt,
+                        history: [historyEntry, ...(item.history || [])],
+                      }
+                    : item,
                 );
                 let nextWallets = current.wallets;
                 let nextTransactions = current.transactions;
-                if (depositFromWalletId) {
-                  const sourceWallet = current.wallets.find((w) => w.id === depositFromWalletId);
-                  if (sourceWallet) {
-                    const tx: Transaction = {
-                      id: 't-' + Date.now(),
-                      title: `Setor Target: ${target.name}`,
-                      amount: amt,
-                      type: 'expense',
-                      category: 'Tabungan',
-                      walletId: sourceWallet.id,
-                      date: new Date().toISOString().slice(0, 10),
-                    };
-                    nextWallets = applyTransactionToWallets(current.wallets, tx, false);
-                    nextTransactions = [tx, ...current.transactions];
-                  }
+                if (sourceWallet) {
+                  const tx: Transaction = {
+                    id: 't-' + Date.now(),
+                    title: `Setor Target: ${target.name}`,
+                    amount: amt,
+                    type: 'expense',
+                    category: 'Tabungan',
+                    walletId: sourceWallet.id,
+                    date: new Date().toISOString().slice(0, 10),
+                  };
+                  nextWallets = applyTransactionToWallets(current.wallets, tx, false);
+                  nextTransactions = [tx, ...current.transactions];
                 }
                 await commitFinanceChange(
                   { ...current, goals: nextGoals, wallets: nextWallets, transactions: nextTransactions },
@@ -5144,46 +5618,73 @@ export function App() {
                 <div className="grid grid-cols-5 gap-1.5">
                   {(txType === 'income'
                     ? [
-                        { name: 'Gaji', icon: Briefcase, bg: 'bg-[#EBF5FF]' },
-                        { name: 'Bonus', icon: TrendingUp, bg: 'bg-emerald-50' },
-                        { name: 'Freelance', icon: ShoppingBag, bg: 'bg-purple-50' },
-                        { name: 'Hadiah', icon: Coffee, bg: 'bg-[#FFF0F6]' },
-                        { name: 'Lainnya', icon: WalletIcon, bg: 'bg-amber-50' },
+                        { name: 'Gaji', icon: Briefcase, bg: 'bg-[#EBF5FF]', isCustom: false },
+                        { name: 'Bonus', icon: TrendingUp, bg: 'bg-emerald-50', isCustom: false },
+                        { name: 'Freelance', icon: ShoppingBag, bg: 'bg-purple-50', isCustom: false },
+                        { name: 'Hadiah', icon: Coffee, bg: 'bg-[#FFF0F6]', isCustom: false },
+                        { name: 'Lainnya', icon: WalletIcon, bg: 'bg-amber-50', isCustom: false },
                         ...customCategories.income.map((name) => ({
                           name,
                           icon: Briefcase,
                           bg: 'bg-[#EBF5FF]',
+                          isCustom: true,
                         })),
                       ]
                     : [
-                        { name: 'Makan', icon: Utensils, bg: 'bg-[#FFF0F6]' },
-                        { name: 'Transport', icon: Bike, bg: 'bg-[#EBF5FF]' },
-                        { name: 'Jajan', icon: Coffee, bg: 'bg-amber-50' },
-                        { name: 'Keperluan', icon: ShoppingBag, bg: 'bg-purple-50' },
-                        { name: 'Game', icon: Gamepad2, bg: 'bg-emerald-50' },
+                        { name: 'Makan', icon: Utensils, bg: 'bg-[#FFF0F6]', isCustom: false },
+                        { name: 'Transport', icon: Bike, bg: 'bg-[#EBF5FF]', isCustom: false },
+                        { name: 'Jajan', icon: Coffee, bg: 'bg-amber-50', isCustom: false },
+                        { name: 'Keperluan', icon: ShoppingBag, bg: 'bg-purple-50', isCustom: false },
+                        { name: 'Game', icon: Gamepad2, bg: 'bg-emerald-50', isCustom: false },
                         ...customCategories.expense.map((name) => ({
                           name,
                           icon: ShoppingBag,
                           bg: 'bg-[#FFF0F6]',
+                          isCustom: true,
                         })),
                       ]
                   ).map((cat) => {
                     const Icon = cat.icon;
                     const active = txCategory === cat.name;
+                    const bucket = txType === 'income' ? 'income' : 'expense';
                     return (
-                      <button
-                        key={cat.name}
-                        type="button"
-                        onClick={() => setTxCategory(cat.name)}
-                        className={`flex flex-col items-center gap-1 py-2 px-1 rounded-2xl border text-[10px] font-semibold transition ${
-                          active
-                            ? `${cat.bg} border-[#1E3A5F] text-[#1E3A5F]`
-                            : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span className="truncate max-w-full">{cat.name}</span>
-                      </button>
+                      <div key={cat.name} className="relative group">
+                        <button
+                          type="button"
+                          onClick={() => setTxCategory(cat.name)}
+                          className={`w-full flex flex-col items-center gap-1 py-2 px-1 rounded-2xl border text-[10px] font-semibold transition ${
+                            active
+                              ? `${cat.bg} border-[#1E3A5F] text-[#1E3A5F]`
+                              : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          <span className="truncate max-w-full">{cat.name}</span>
+                        </button>
+                        {cat.isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const nextList = customCategories[bucket].filter(
+                                (item) => item !== cat.name,
+                              );
+                              persistCustomCategories({
+                                ...customCategories,
+                                [bucket]: nextList,
+                              });
+                              if (txCategory === cat.name) {
+                                setTxCategory(txType === 'income' ? 'Gaji' : 'Makan');
+                              }
+                            }}
+                            title={`Hapus kategori ${cat.name}`}
+                            aria-label={`Hapus kategori ${cat.name}`}
+                            className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#DB2777] text-white text-[9px] font-black flex items-center justify-center shadow-xs"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -5215,6 +5716,243 @@ export function App() {
                     Tambah
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Alat Bantu Lucu: Kalkulator Mini, Kurs Asing, Patungan */}
+            {!tourPreviewTxModal && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTxToolPanel((prev) => (prev === 'calc' ? 'none' : 'calc'))
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                      txToolPanel === 'calc'
+                        ? 'bg-[#EBF5FF] border-[#1E3A5F] text-[#1E3A5F]'
+                        : 'bg-[#F8FCFF] border-[#B8E0F6] text-[#0369A1]'
+                    }`}
+                  >
+                    <Calculator className="w-3 h-3" />
+                    Kalkulator Mini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTxToolPanel((prev) => (prev === 'fx' ? 'none' : 'fx'))
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                      txToolPanel === 'fx'
+                        ? 'bg-[#FFF9E6] border-[#1E3A5F] text-[#1E3A5F]'
+                        : 'bg-[#FFF9E6]/70 border-[#B8E0F6] text-[#1E3A5F]'
+                    }`}
+                  >
+                    <ArrowLeftRight className="w-3 h-3 text-[#0369A1]" />
+                    Kurs Asing
+                  </button>
+                  {txType === 'expense' && !editingTxId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextOpen = txToolPanel === 'split' ? 'none' : 'split';
+                        setTxToolPanel(nextOpen);
+                        setSplitEnabled(nextOpen === 'split');
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                        splitEnabled || txToolPanel === 'split'
+                          ? 'bg-[#FFF0F6] border-[#DB2777] text-[#9D174D]'
+                          : 'bg-[#FFF0F6]/70 border-[#FFB7D5] text-[#9D174D]'
+                      }`}
+                    >
+                      <Users className="w-3 h-3" />
+                      Patungan {splitEnabled ? '(Aktif)' : ''}
+                    </button>
+                  )}
+                </div>
+
+                {txToolPanel === 'calc' && (
+                  <div className="rounded-2xl bg-[#F4FAFF] border-2 border-[#B8E0F6] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#1E3A5F]">
+                        Kalkulator Cepat (contoh: 25000*2+5000)
+                      </span>
+                      {evaluateQuickCalculator(calcExpr) !== null && (
+                        <span className="text-[11px] font-black text-[#0369A1]">
+                          = {formatRupiah(evaluateQuickCalculator(calcExpr) || 0)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="25000+15000*2"
+                        value={calcExpr}
+                        onChange={(e) => setCalcExpr(e.target.value)}
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = evaluateQuickCalculator(calcExpr);
+                          if (res === null || res <= 0) {
+                            setErrorNotif('Rumus kalkulator belum valid atau hasilnya 0.');
+                            return;
+                          }
+                          setTxAmount(formatNominalInput(String(res)));
+                          setTxToolPanel('none');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-[#1E3A5F] text-white text-[11px] font-bold shrink-0"
+                      >
+                        Pakai
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {['+', '-', '*', '/', '(', ')', 'C'].map((op) => (
+                        <button
+                          key={op}
+                          type="button"
+                          onClick={() =>
+                            setCalcExpr((prev) => (op === 'C' ? '' : `${prev}${op}`))
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#B8E0F6] text-[11px] font-extrabold text-[#1E3A5F]"
+                        >
+                          {op === '*' ? '×' : op === '/' ? '÷' : op}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {txToolPanel === 'fx' && (
+                  <div className="rounded-2xl bg-[#FFF9E6] border-2 border-[#B8E0F6] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-extrabold text-[#1E3A5F]">
+                        Konversi Mata Uang Asing → Rp
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {(Object.keys(FOREIGN_CURRENCY_RATES) as ForeignCurrencyCode[]).map(
+                          (code) => (
+                            <button
+                              key={code}
+                              type="button"
+                              onClick={() => {
+                                setFxCurrency(code);
+                                setFxRate(String(FOREIGN_CURRENCY_RATES[code].defaultRate));
+                              }}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                fxCurrency === code
+                                  ? 'bg-[#1E3A5F] border-[#1E3A5F] text-white'
+                                  : 'bg-white border-[#B8E0F6] text-[#0369A1]'
+                              }`}
+                            >
+                              {code}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder={`Jumlah ${fxCurrency}`}
+                        value={fxAmount}
+                        onChange={(e) => setFxAmount(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="Kurs Rp"
+                        value={fxRate}
+                        onChange={(e) => setFxRate(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#0369A1]">
+                        Estimasi:{' '}
+                        {formatRupiah(
+                          convertForeignToIdr(
+                            parseFloat(fxAmount) || 0,
+                            parseFloat(fxRate) || FOREIGN_CURRENCY_RATES[fxCurrency].defaultRate,
+                          ),
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const converted = convertForeignToIdr(
+                            parseFloat(fxAmount) || 0,
+                            parseFloat(fxRate) || FOREIGN_CURRENCY_RATES[fxCurrency].defaultRate,
+                          );
+                          if (converted <= 0) {
+                            setErrorNotif('Masukkan nominal mata uang asing lebih dari 0.');
+                            return;
+                          }
+                          setTxAmount(formatNominalInput(String(converted)));
+                          if (!txNote.trim()) {
+                            setTxNote(`${fxAmount} ${fxCurrency} @ Rp ${fxRate}`);
+                          }
+                          setTxToolPanel('none');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-[#1E3A5F] text-white text-[11px] font-bold"
+                      >
+                        Pakai ke Nominal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {txToolPanel === 'split' && txType === 'expense' && !editingTxId && (
+                  <div className="rounded-2xl bg-[#FFF0F6] border-2 border-[#FFB7D5] p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#9D174D]">
+                        Patungan / Split Bill (Otomatis Catat Piutang)
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#9D174D] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={splitEnabled}
+                          onChange={(e) => setSplitEnabled(e.target.checked)}
+                          className="rounded border-[#FFB7D5]"
+                        />
+                        Aktifkan
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <input
+                        type="number"
+                        min={2}
+                        max={20}
+                        placeholder="Jumlah org"
+                        value={splitPeople}
+                        onChange={(e) => setSplitPeople(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#FFB7D5] text-xs font-bold text-[#1E3A5F]"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Nama teman / grup"
+                        value={splitPersonName}
+                        onChange={(e) => setSplitPersonName(e.target.value)}
+                        className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#FFB7D5] text-xs font-bold text-[#1E3A5F]"
+                      />
+                    </div>
+                    {parseNominal(txAmount) > 0 && (() => {
+                      const splitRes = computeSplitBill(
+                        parseNominal(txAmount),
+                        Math.max(2, parseInt(splitPeople, 10) || 2),
+                      );
+                      return (
+                        <p className="text-[10px] font-bold text-[#9D174D]">
+                          Bagianmu: {formatRupiah(splitRes.sharePerPerson)} • Piutang teman:{' '}
+                          {formatRupiah(splitRes.receivableTotal)}
+                        </p>
+                      );
+                    })()}
+                  </div>
+                )}
               </div>
             )}
 

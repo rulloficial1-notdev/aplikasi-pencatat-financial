@@ -1,4 +1,5 @@
-import { AlertCircle, CheckCircle2, Coins, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { AlertCircle, CheckCircle2, ChevronDown, Coins, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '../data/initialData';
 import { getDebtRemainingAmount, maskMoneyDisplay } from '../lib/financeMath';
 import type { DebtItem, SavingsGoal } from '../types/finance';
@@ -34,6 +35,9 @@ export function GoalsTab({
   onToggleDebtPaid,
 }: GoalsTabProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+  const toggleHistory = (id: string) =>
+    setExpandedHistoryIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
   return (
     <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -101,14 +105,46 @@ export function GoalsTab({
                       {maskMoneyDisplay(formatRupiah(g.current), hideBalances)} /{' '}
                       {maskMoneyDisplay(formatRupiah(g.target), hideBalances)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onDepositGoal(g)}
-                      className="px-3 py-1 rounded-full bg-pink-300 hover:bg-pink-400 text-white font-bold text-[11px] transition border-b-2 border-pink-400 whitespace-nowrap"
-                    >
-                      Setor
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {Array.isArray(g.history) && g.history.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleHistory(`goal-${g.id}`)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#B8E0F6] text-[10px] font-bold text-[#0369A1]"
+                        >
+                          <History className="w-3 h-3" />
+                          <span>{g.history.length}</span>
+                          <ChevronDown
+                            className={`w-3 h-3 transition-transform ${
+                              expandedHistoryIds[`goal-${g.id}`] ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDepositGoal(g)}
+                        className="px-3 py-1 rounded-full bg-pink-300 hover:bg-pink-400 text-white font-bold text-[11px] transition border-b-2 border-pink-400 whitespace-nowrap"
+                      >
+                        Setor
+                      </button>
+                    </div>
                   </div>
+                  {expandedHistoryIds[`goal-${g.id}`] && Array.isArray(g.history) && g.history.length > 0 && (
+                    <div className="mt-1.5 rounded-xl bg-white border border-[#B8E0F6]/80 p-2 space-y-1">
+                      <p className="text-[10px] font-extrabold text-[#0369A1]">Riwayat Setoran</p>
+                      {g.history.slice(0, 6).map((h) => (
+                        <div key={h.id} className="flex items-center justify-between text-[10px] text-slate-600">
+                          <span className="truncate">
+                            {h.date} {h.walletName ? `• ${h.walletName}` : ''}
+                          </span>
+                          <span className="font-bold text-emerald-600 tabular-nums shrink-0">
+                            +{maskMoneyDisplay(formatRupiah(h.amount), hideBalances)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -208,6 +244,21 @@ export function GoalsTab({
                   </div>
 
                   <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    {Array.isArray(d.history) && d.history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleHistory(`debt-${d.id}`)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#B8E0F6] text-[10px] font-bold text-[#0369A1]"
+                      >
+                        <History className="w-3 h-3" />
+                        <span>{d.history.length}x</span>
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${
+                            expandedHistoryIds[`debt-${d.id}`] ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
                     {!d.paid && (
                       <button
                         type="button"
@@ -229,6 +280,21 @@ export function GoalsTab({
                       {d.paid ? 'Lunas' : maskMoneyDisplay(formatRupiah(remaining), hideBalances)}
                     </button>
                   </div>
+                  {expandedHistoryIds[`debt-${d.id}`] && Array.isArray(d.history) && d.history.length > 0 && (
+                    <div className="mt-1 rounded-xl bg-white border border-[#FFB7D5]/80 p-2 space-y-1">
+                      <p className="text-[10px] font-extrabold text-[#9D174D]">Riwayat Pembayaran</p>
+                      {d.history.slice(0, 6).map((h) => (
+                        <div key={h.id} className="flex items-center justify-between text-[10px] text-slate-600">
+                          <span className="truncate">
+                            {h.date} {h.walletName ? `• ${h.walletName}` : ''}
+                          </span>
+                          <span className="font-bold text-[#0369A1] tabular-nums shrink-0">
+                            {maskMoneyDisplay(formatRupiah(h.amount), hideBalances)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

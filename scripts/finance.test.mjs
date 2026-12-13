@@ -7,6 +7,9 @@ import {
   computeMonthlyBudgetSpend,
   computeMonthlyCashflowSeries,
   computeMonthlyInsights,
+  computeSplitBill,
+  convertForeignToIdr,
+  evaluateQuickCalculator,
   filterTransactions,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
@@ -275,4 +278,51 @@ test('computeMonthlyInsights computes delta vs last month, top category, and dai
   assert.deepEqual(res.topCategory, { category: 'Makan', amount: 150000 });
   assert.equal(res.remainingDaysInMonth, 19);
   assert.equal(res.dailySafeSpend, 50000);
+});
+
+test('evaluateQuickCalculator, convertForeignToIdr, and computeSplitBill compute accurate values', () => {
+  assert.equal(evaluateQuickCalculator('25000*2 + 10000/2'), 55000);
+  assert.equal(evaluateQuickCalculator('(15.000 + 5.000) * 3'), 60000);
+  assert.equal(evaluateQuickCalculator('alert(1)'), null);
+
+  assert.equal(convertForeignToIdr(10, 16200), 162000);
+  assert.equal(convertForeignToIdr(0, 12050), 0);
+
+  const split = computeSplitBill(120000, 3);
+  assert.deepEqual(split, {
+    sharePerPerson: 40000,
+    receivableTotal: 80000,
+  });
+});
+
+test('mergeFinanceSnapshots honors deletedIds tombstones and prevents resurrection of deleted items', () => {
+  const nowTs = Date.now();
+  const localSnap = {
+    wallets: [{ id: 'bca', name: 'BCA', balance: 100000, accent: 'sky' }],
+    transactions: [],
+    budgets: [],
+    goals: [],
+    debts: [],
+    recurring: [],
+    deletedIds: { 'tx-del': nowTs },
+    updatedAt: nowTs,
+  };
+  const remoteSnap = {
+    wallets: [{ id: 'bca', name: 'BCA', balance: 80000, accent: 'sky' }],
+    transactions: [
+      { id: 'tx-del', title: 'Sudah Dihapus', amount: 20000, type: 'expense', category: 'Makan', walletId: 'bca', date: '2026-12-13' },
+      { id: 'tx-keep', title: 'Baru', amount: 15000, type: 'expense', category: 'Jajan', walletId: 'bca', date: '2026-12-13' },
+    ],
+    budgets: [],
+    goals: [],
+    debts: [],
+    recurring: [],
+    updatedAt: nowTs - 10_000,
+  };
+  const merged = mergeFinanceSnapshots(localSnap, remoteSnap);
+  assert.deepEqual(
+    merged.transactions.map((t) => t.id),
+    ['tx-keep'],
+  );
+  assert.equal(merged.deletedIds['tx-del'], nowTs);
 });

@@ -22,6 +22,11 @@ service cloud.firestore {
     // Data keuangan pengguna (dompet, transaksi, anggaran, target, utang): hanya pemilik atau Admin
     match /user_finance/{userId} {
       allow read, write: if isOwner(userId) || isAdmin();
+
+      // Lampiran foto struk disimpan di subkoleksi terpisah agar dokumen utama tidak melebihi 1 MiB
+      match /receipts/{receiptId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
     }
 
     // Konfigurasi aplikasi (Maintenance, Pengumuman, QRIS, Turnstile, Notifikasi): publik baca, Admin tulis

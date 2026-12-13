@@ -1,4 +1,13 @@
-import { doc, getDoc, getDocFromServer, onSnapshot, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  onSnapshot,
+  setDoc,
+} from 'firebase/firestore';
 import { db } from './firebase';
 import { apiClient, type RemoteFinanceState } from './apiClient';
 import {
@@ -10,7 +19,9 @@ import {
 } from '../data/initialData';
 import type {
   Budget,
+  CustomCategoriesConfig,
   DebtItem,
+  QuickTemplate,
   RecurringRule,
   SavingsGoal,
   Transaction,
@@ -134,6 +145,26 @@ function normalizeSnapshot(raw: unknown): UserFinanceSnapshot {
   const base = createEmptyFinanceSnapshot();
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<UserFinanceSnapshot>;
+  const rawCats = obj.customCategories;
+  const customCategories: CustomCategoriesConfig | undefined =
+    rawCats && typeof rawCats === 'object'
+      ? {
+          expense: Array.isArray(rawCats.expense)
+            ? rawCats.expense.filter((c): c is string => typeof c === 'string')
+            : [],
+          income: Array.isArray(rawCats.income)
+            ? rawCats.income.filter((c): c is string => typeof c === 'string')
+            : [],
+        }
+      : undefined;
+  const quickTemplates: QuickTemplate[] | undefined = Array.isArray(obj.quickTemplates)
+    ? (obj.quickTemplates as QuickTemplate[])
+    : undefined;
+  const deletedIds: Record<string, number> | undefined =
+    obj.deletedIds && typeof obj.deletedIds === 'object'
+      ? (obj.deletedIds as Record<string, number>)
+      : undefined;
+
   return {
     wallets:
       Array.isArray(obj.wallets) && obj.wallets.length > 0 ? (obj.wallets as Wallet[]) : base.wallets,
@@ -142,6 +173,9 @@ function normalizeSnapshot(raw: unknown): UserFinanceSnapshot {
     goals: Array.isArray(obj.goals) ? (obj.goals as SavingsGoal[]) : [],
     debts: Array.isArray(obj.debts) ? (obj.debts as DebtItem[]) : [],
     recurring: Array.isArray(obj.recurring) ? (obj.recurring as RecurringRule[]) : [],
+    ...(customCategories ? { customCategories } : {}),
+    ...(quickTemplates ? { quickTemplates } : {}),
+    ...(deletedIds ? { deletedIds } : {}),
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   };
 }
@@ -286,8 +320,106 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+const syncedReceiptMap = new Map<string, string>();
+
 function toFirestoreSnapshot(state: UserFinanceSnapshot): UserFinanceSnapshot {
-  return stripUndefinedDeep(state);
+  // Pisahkan receiptImage ke subkoleksi user_finance/{uid}/receipts/{txId} agar dokumen utama bebas limit 1 MiB
+  const lightweightTxs = state.transactions.map(({ receiptImage: _img, ...rest }) => rest);
+  return stripUndefinedDeep({
+    ...state,
+    transactions: lightweightTxs,
+  });
+}
+
+async function syncReceiptsSubcollection(userId: string, state: UserFinanceSnapshot): Promise<void> {
+  const withReceipts = state.transactions.filter(
+    (tx) => typeof tx.receiptImage === 'string' && tx.receiptImage.startsWith('data:image/'),
+  );
+  const ops: Promise<unknown>[] = [];
+
+  for (const tx of withReceipts) {
+    const cacheKey = `${userId}:${tx.id}`;
+    const img = tx.receiptImage as string;
+    if (syncedReceiptMap.get(cacheKey) === img) continue;
+    ops.push(
+      setDoc(doc(db, 'user_finance', userId, 'receipts', tx.id), {
+        dataUrl: img,
+        updatedAt: Date.now(),
+      })
+        .then(() => {
+          syncedReceiptMap.set(cacheKey, img);
+        })
+        .catch(() => {}),
+    );
+  }
+
+  if (state.deletedIds) {
+    for (const delId of Object.keys(state.deletedIds)) {
+      const cacheKey = `${userId}:${delId}`;
+      if (syncedReceiptMap.has(cacheKey)) {
+        syncedReceiptMap.delete(cacheKey);
+        ops.push(deleteDoc(doc(db, 'user_finance', userId, 'receipts', delId)).catch(() => {}));
+      }
+    }
+  }
+
+  if (ops.length > 0) {
+    await Promise.allSettled(ops);
+  }
+}
+
+async function hydrateReceiptsIntoSnapshot(
+  userId: string,
+  snap: UserFinanceSnapshot,
+): Promise<UserFinanceSnapshot> {
+  try {
+    const receiptCol = collection(db, 'user_finance', userId, 'receipts');
+    const querySnap = await withRemoteTimeout(getDocs(receiptCol), 'Memuat foto struk');
+    if (querySnap.empty) return snap;
+    const byId = new Map<string, string>();
+    querySnap.forEach((docSnap) => {
+      const data = docSnap.data() as { dataUrl?: unknown };
+      if (typeof data?.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+        byId.set(docSnap.id, data.dataUrl);
+        syncedReceiptMap.set(`${userId}:${docSnap.id}`, data.dataUrl);
+      }
+    });
+    if (byId.size === 0) return snap;
+    return {
+      ...snap,
+      transactions: snap.transactions.map((tx) => {
+        if (tx.receiptImage) return tx;
+        const remoteImg = byId.get(tx.id);
+        return remoteImg ? { ...tx, receiptImage: remoteImg } : tx;
+      }),
+    };
+  } catch {
+    return snap;
+  }
+}
+
+export async function wipeUserAccountCloudData(userId: string): Promise<void> {
+  try {
+    const receiptsSnap = await getDocs(collection(db, 'user_finance', userId, 'receipts')).catch(
+      () => null,
+    );
+    if (receiptsSnap && !receiptsSnap.empty) {
+      await Promise.allSettled(receiptsSnap.docs.map((d) => deleteDoc(d.ref)));
+    }
+  } catch {
+    // Ignore subcollection cleanup failure
+  }
+  await Promise.allSettled([
+    deleteDoc(doc(db, 'user_finance', userId)),
+    deleteDoc(doc(db, 'users', userId)),
+  ]);
+  try {
+    localStorage.removeItem(getScopedStorageKey(userId));
+    clearPendingFinanceSync(userId);
+    localStorage.removeItem(getLastHydratedKey(userId));
+  } catch {
+    // Ignore
+  }
 }
 
 async function pushFinanceSnapshotToRemote(
@@ -316,6 +448,8 @@ async function pushFinanceSnapshotToRemote(
       'Sinkronisasi Firestore pencatatan',
     ),
   );
+
+  remoteWrites.push(syncReceiptsSubcollection(userId, state));
 
   const results = await Promise.allSettled(remoteWrites);
   for (const result of results) {
@@ -385,7 +519,7 @@ export async function hydrateFinanceSnapshot(
       'Memuat Firestore pencatatan',
     );
     if (docSnap.exists()) {
-      firestoreSnap = normalizeSnapshot(docSnap.data());
+      firestoreSnap = await hydrateReceiptsIntoSnapshot(userId, normalizeSnapshot(docSnap.data()));
     }
   } catch {
     remoteError ??= 'Gagal memuat sinkronisasi cloud. Menampilkan data terakhir di perangkat.';
@@ -488,12 +622,31 @@ export function subscribeFinanceSnapshot(
       if (!snap.exists()) return;
       // Jangan timpa mutasi lokal yang sedang mengantre untuk dikirim ke cloud
       if (queuedRemoteWrite?.userId === userId || hasPendingFinanceSync(userId)) return;
-      const remote = normalizeSnapshot(snap.data());
+      const remoteRaw = normalizeSnapshot(snap.data());
       const local = loadLocalFinanceSnapshot(userId);
-      if (remote.updatedAt > local.updatedAt) {
-        saveLocalFinanceSnapshot(userId, remote);
+      if (remoteRaw.updatedAt > local.updatedAt) {
+        // Pertahankan receiptImage lokal yang sudah ada di memori + muat struk baru bila perlu
+        const localReceipts = new Map<string, string>();
+        for (const tx of local.transactions) {
+          if (tx.receiptImage) localReceipts.set(tx.id, tx.receiptImage);
+        }
+        const mergedWithLocalReceipts: UserFinanceSnapshot = {
+          ...remoteRaw,
+          transactions: remoteRaw.transactions.map((tx) =>
+            tx.receiptImage || !localReceipts.has(tx.id)
+              ? tx
+              : { ...tx, receiptImage: localReceipts.get(tx.id) },
+          ),
+        };
+        saveLocalFinanceSnapshot(userId, mergedWithLocalReceipts);
         markHydratedNow(userId);
-        onRemoteUpdate(remote);
+        onRemoteUpdate(mergedWithLocalReceipts);
+        void hydrateReceiptsIntoSnapshot(userId, mergedWithLocalReceipts).then((fullSnap) => {
+          if (fullSnap !== mergedWithLocalReceipts) {
+            saveLocalFinanceSnapshot(userId, fullSnap);
+            onRemoteUpdate(fullSnap);
+          }
+        });
       }
     },
     () => {

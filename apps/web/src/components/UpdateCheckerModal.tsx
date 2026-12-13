@@ -80,14 +80,32 @@ export function UpdateCheckerModal() {
       void runVersionCheck(false);
     };
 
+    const handleManualTrigger = () => {
+      void runVersionCheck(true).then(async () => {
+        const res = await checkForAppUpdate({ ignoreSkipped: true }).catch(() => null);
+        if (res && !res.updateAvailable) {
+          window.dispatchEvent(
+            new CustomEvent('catatanku-update-checked', {
+              detail: {
+                upToDate: true,
+                versionName: res.installed.versionName,
+              },
+            }),
+          );
+        }
+      });
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', handleResume);
     document.addEventListener('resume', handleResume);
+    window.addEventListener('catatanku-check-update', handleManualTrigger);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', handleResume);
       document.removeEventListener('resume', handleResume);
+      window.removeEventListener('catatanku-check-update', handleManualTrigger);
     };
   }, [runVersionCheck]);
 
