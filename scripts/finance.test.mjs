@@ -6,6 +6,7 @@ import {
   applyTransactionToWallets,
   computeMonthlyBudgetSpend,
   computeMonthlyCashflowSeries,
+  computeMonthlyInsights,
   filterTransactions,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
@@ -259,4 +260,19 @@ test('resolveNotificationRoute maps explicit targets, notification IDs, and text
     resolveNotificationRoute({ title: 'Balasan Admin Baru', body: 'Cek pesan kamu' }),
     'inbox',
   );
+});
+
+test('computeMonthlyInsights computes delta vs last month, top category, and daily safe spend', () => {
+  const txs = [
+    { id: '1', title: 'Makan', amount: 150000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-12-05' },
+    { id: '2', title: 'Kopi', amount: 50000, type: 'expense', category: 'Jajan', walletId: 'w1', date: '2026-12-10' },
+    { id: '3', title: 'Lama', amount: 100000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-11-15' },
+  ];
+  const res = computeMonthlyInsights(txs, 950000, new Date('2026-12-13T00:00:00Z'));
+  assert.equal(res.thisMonthExpense, 200000);
+  assert.equal(res.lastMonthExpense, 100000);
+  assert.equal(res.expenseDeltaPercent, 100);
+  assert.deepEqual(res.topCategory, { category: 'Makan', amount: 150000 });
+  assert.equal(res.remainingDaysInMonth, 19);
+  assert.equal(res.dailySafeSpend, 50000);
 });

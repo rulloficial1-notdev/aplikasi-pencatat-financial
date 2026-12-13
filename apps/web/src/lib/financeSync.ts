@@ -343,7 +343,12 @@ function pickNewerSnapshot(
 
 export async function hydrateFinanceSnapshot(
   userId: string | null,
+  options?: { force?: boolean },
 ): Promise<{ snapshot: UserFinanceSnapshot; warning?: string }> {
+  if (options?.force && userId && queuedRemoteWrite?.userId === userId) {
+    await flushQueuedRemoteWrite();
+  }
+
   const localSnap = loadLocalFinanceSnapshot(userId);
   if (!userId) {
     return { snapshot: localSnap };
@@ -352,8 +357,8 @@ export async function hydrateFinanceSnapshot(
   const pendingSync = hasPendingFinanceSync(userId);
   const localHasRealData = hasMeaningfulFinanceData(localSnap);
 
-  // Hemat kuota baca ekstrem (1 user = 1 request/jam): pakai cache lokal jika baru sinkron < 60 menit lalu
-  if (!pendingSync && wasHydratedRecently(userId)) {
+  // Hemat kuota baca ekstrem (1 user = 1 request/15d): pakai cache lokal kecuali dipaksa refresh
+  if (!options?.force && !pendingSync && wasHydratedRecently(userId)) {
     return { snapshot: localSnap };
   }
 

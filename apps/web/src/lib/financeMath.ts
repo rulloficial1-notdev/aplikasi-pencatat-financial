@@ -530,3 +530,55 @@ export function resolveNotificationRoute(input: {
   if (/(transaksi|catat)/.test(haystack)) return 'transactions';
   return 'home';
 }
+
+export interface MonthlyInsightSummary {
+  thisMonthExpense: number;
+  lastMonthExpense: number;
+  expenseDeltaPercent: number | null;
+  topCategory: { category: string; amount: number } | null;
+  remainingDaysInMonth: number;
+  dailySafeSpend: number;
+}
+
+export function computeMonthlyInsights(
+  transactions: Transaction[],
+  totalBalance = 0,
+  now = new Date(),
+): MonthlyInsightSummary {
+  const thisMonth = getCurrentMonthKey(now);
+  const lastMonth = getPreviousMonthKey(now);
+
+  let thisMonthExpense = 0;
+  let lastMonthExpense = 0;
+  const byCategory: Record<string, number> = {};
+
+  for (const tx of transactions) {
+    if (tx.type !== 'expense') continue;
+    const mk = getMonthKey(tx.date);
+    if (mk === thisMonth) {
+      thisMonthExpense += tx.amount;
+      byCategory[tx.category] = (byCategory[tx.category] || 0) + tx.amount;
+    } else if (mk === lastMonth) {
+      lastMonthExpense += tx.amount;
+    }
+  }
+
+  const topEntry = Object.entries(byCategory).sort((a, b) => b[1] - a[1])[0];
+  const expenseDeltaPercent =
+    lastMonthExpense > 0
+      ? Math.round(((thisMonthExpense - lastMonthExpense) / lastMonthExpense) * 100)
+      : null;
+
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const remainingDaysInMonth = Math.max(1, daysInMonth - now.getDate() + 1);
+  const dailySafeSpend = Math.max(0, Math.round(totalBalance / remainingDaysInMonth));
+
+  return {
+    thisMonthExpense,
+    lastMonthExpense,
+    expenseDeltaPercent,
+    topCategory: topEntry ? { category: topEntry[0], amount: topEntry[1] } : null,
+    remainingDaysInMonth,
+    dailySafeSpend,
+  };
+}

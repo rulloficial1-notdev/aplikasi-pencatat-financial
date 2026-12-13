@@ -10,6 +10,7 @@ import {
 import { formatRupiah } from '../data/initialData';
 import {
   computeMonthlyCashflowSeries,
+  computeMonthlyInsights,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
   getCurrentMonthKey,
@@ -22,6 +23,7 @@ import { CatPieChartEmptySvg, CatQuestionNotebookSvg } from './PastelIllustratio
 
 interface ReportsTabProps {
   transactions: Transaction[];
+  totalBalance?: number;
   hideBalances: boolean;
   onRequestExport: (format: ExportFormat, periodLabel: string, filteredTx: Transaction[]) => void;
   onExportBackupJson: () => void;
@@ -33,6 +35,7 @@ type PeriodMode = 'this_month' | 'last_month' | 'all' | 'custom' | 'range';
 
 export function ReportsTab({
   transactions,
+  totalBalance = 0,
   hideBalances,
   onRequestExport,
   onExportBackupJson,
@@ -78,6 +81,10 @@ export function ReportsTab({
   );
 
   const cashflowSeries = useMemo(() => computeMonthlyCashflowSeries(transactions, 6), [transactions]);
+  const insights = useMemo(
+    () => computeMonthlyInsights(transactions, totalBalance),
+    [transactions, totalBalance],
+  );
   const maxCashflowVal = useMemo(
     () => Math.max(1, ...cashflowSeries.flatMap((m) => [m.income, m.expense])),
     [cashflowSeries],
@@ -224,6 +231,44 @@ export function ReportsTab({
           </p>
         </div>
         <CatQuestionNotebookSvg />
+      </div>
+
+      {/* Insight Pintar & Safe-to-Spend Harian */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="p-3 rounded-2xl bg-[#F4FAFF] border border-[#B8E0F6] space-y-0.5 min-w-0">
+          <p className="text-[10.5px] font-bold text-[#0369A1]">Batas Aman Harian</p>
+          <p className="text-sm font-extrabold text-[#1E3A5F] tabular-nums break-words">
+            {maskMoneyDisplay(formatRupiah(insights.dailySafeSpend), hideBalances)}
+            <span className="text-[10px] font-semibold text-slate-500"> / hari</span>
+          </p>
+          <p className="text-[10px] text-slate-500">
+            Estimasi untuk {insights.remainingDaysInMonth} hari tersisa bulan ini
+          </p>
+        </div>
+
+        <div className="p-3 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] space-y-0.5 min-w-0">
+          <p className="text-[10.5px] font-bold text-[#BE185D]">Vs Bulan Lalu</p>
+          <p className="text-sm font-extrabold text-[#1E3A5F] tabular-nums">
+            {insights.expenseDeltaPercent === null
+              ? 'Belum ada pembanding'
+              : `${insights.expenseDeltaPercent > 0 ? '+' : ''}${insights.expenseDeltaPercent}% pengeluaran`}
+          </p>
+          <p className="text-[10px] text-slate-500">
+            Bulan lalu: {maskMoneyDisplay(formatRupiah(insights.lastMonthExpense), hideBalances)}
+          </p>
+        </div>
+
+        <div className="p-3 rounded-2xl bg-[#F8FCFF] border border-[#B8E0F6] space-y-0.5 min-w-0">
+          <p className="text-[10.5px] font-bold text-[#0369A1]">Kategori Terbesar</p>
+          <p className="text-sm font-extrabold text-[#1E3A5F] truncate">
+            {insights.topCategory ? insights.topCategory.category : '-'}
+          </p>
+          <p className="text-[10px] text-slate-500 tabular-nums">
+            {insights.topCategory
+              ? maskMoneyDisplay(formatRupiah(insights.topCategory.amount), hideBalances)
+              : 'Belum ada pengeluaran bulan ini'}
+          </p>
+        </div>
       </div>
 
       {/* Tren Arus Kas 6 Bulan Terakhir */}

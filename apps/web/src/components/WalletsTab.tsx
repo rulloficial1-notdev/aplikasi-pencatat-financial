@@ -23,7 +23,10 @@ export function WalletsTab({
   onDeleteWallet,
 }: WalletsTabProps) {
   return (
-    <section className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5 overflow-hidden">
+    <section
+      data-tour="wallets-section"
+      className="relative rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5 overflow-hidden"
+    >
       <svg className="absolute bottom-2 right-3 w-14 opacity-45 pointer-events-none" viewBox="0 0 140 80" aria-hidden="true">
         <path d="M35 64h70a18 18 0 004-35.5A24 24 0 0062 20a20 20 0 00-31 15A16 16 0 0035 64z" fill="#E0F2FE" stroke="#1E3A5F" strokeWidth="2.5" strokeLinejoin="round" />
       </svg>
@@ -46,12 +49,11 @@ export function WalletsTab({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 relative z-10">
-        {wallets.map((w, idx) => {
+        {wallets.map((w) => {
           const Icon = w.accent === 'sky' ? CreditCard : w.accent === 'pink' ? Smartphone : Banknote;
           return (
             <div
               key={w.id}
-              data-tour={idx === 0 ? 'wallets-section' : undefined}
               className={`relative p-4 rounded-2xl border-2 transition ${
                 w.accent === 'sky'
                   ? 'bg-[#EBF5FF] border-[#B8E0F6]'

@@ -948,6 +948,9 @@ export function App() {
   const [playPopupDing, setPlayPopupDing] = useState(true);
   const [errorNotif, setErrorNotif] = useState<string | null>(null);
   const [undoTx, setUndoTx] = useState<Transaction | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const isRefreshingRef = useRef(false);
+  const [pullDistance, setPullDistance] = useState(0);
 
   const notifyActivityChange = useCallback(
     (
@@ -973,6 +976,149 @@ export function App() {
     },
     [],
   );
+
+  const handleRefreshApp = useCallback(async () => {
+    if (isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    const activeUid = user ? user.uid : null;
+    try {
+      await flushPendingFinanceWrite().catch(() => {});
+      const [sysRes, financeRes, inboxRes] = await Promise.allSettled([
+        fetchSystemControl({ force: true }),
+        hydrateFinanceSnapshot(activeUid, { force: true }),
+        fetchUserInbox(activeUid, { force: true }),
+        syncAdminNotificationConfig(),
+      ]);
+
+      if (sysRes.status === 'fulfilled') {
+        setSystemControl(sysRes.value);
+      }
+      if (inboxRes.status === 'fulfilled') {
+        setUnreadInboxCount(getUnreadInboxCount(inboxRes.value, activeUid));
+      }
+      if (financeRes.status === 'fulfilled') {
+        const { snapshot, warning } = financeRes.value;
+        const rules = Array.isArray(snapshot.recurring) ? snapshot.recurring : [];
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const processed =
+          rules.length > 0
+            ? processDueRecurringRules(
+                { wallets: snapshot.wallets, transactions: snapshot.transactions, recurring: rules },
+                todayIso,
+              )
+            : { ...snapshot, recurring: rules, generatedCount: 0 };
+
+        setWallets(processed.wallets);
+        setTransactions(processed.transactions);
+        setBudgets(snapshot.budgets);
+        setGoals(snapshot.goals);
+        setDebts(snapshot.debts);
+        setRecurring(processed.recurring);
+
+        if (processed.generatedCount > 0) {
+          void persistFinanceSnapshot(activeUid, {
+            wallets: processed.wallets,
+            transactions: processed.transactions,
+            budgets: snapshot.budgets,
+            goals: snapshot.goals,
+            debts: snapshot.debts,
+            recurring: processed.recurring,
+          }).catch(() => {});
+        }
+        if (warning) {
+          setErrorNotif(warning);
+        } else {
+          setPlayPopupDing(false);
+          setSaveNotif('Data & info aplikasi berhasil disegarkan!');
+        }
+      } else {
+        setPlayPopupDing(false);
+        setSaveNotif('Data & info aplikasi berhasil disegarkan!');
+      }
+    } catch {
+      setErrorNotif('Gagal menyegarkan data. Periksa koneksi internet kamu.');
+    } finally {
+      isRefreshingRef.current = false;
+      setIsRefreshing(false);
+      setPullDistance(0);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (
+      (!user && !guestMode) ||
+      (pinLocked && pinConfigured) ||
+      tutorialOpen ||
+      modalOpen ||
+      notifModalOpen ||
+      profileModalOpen
+    ) {
+      return;
+    }
+
+    let startY: number | null = null;
+    let currentPull = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.scrollY <= 2 && e.touches.length === 1 && !isRefreshingRef.current) {
+        startY = e.touches[0].clientY;
+        currentPull = 0;
+      } else {
+        startY = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (startY === null || isRefreshingRef.current) return;
+      if (window.scrollY > 2) {
+        startY = null;
+        currentPull = 0;
+        setPullDistance(0);
+        return;
+      }
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 10) {
+        currentPull = Math.min(76, Math.round((dy - 10) * 0.45));
+        setPullDistance(currentPull);
+      } else if (dy < -4) {
+        startY = null;
+        currentPull = 0;
+        setPullDistance(0);
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (startY === null) return;
+      startY = null;
+      if (currentPull >= 52 && !isRefreshingRef.current) {
+        setPullDistance(48);
+        void handleRefreshApp();
+      } else {
+        setPullDistance(0);
+      }
+      currentPull = 0;
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd);
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+    };
+  }, [
+    user,
+    guestMode,
+    pinLocked,
+    pinConfigured,
+    tutorialOpen,
+    modalOpen,
+    notifModalOpen,
+    profileModalOpen,
+    handleRefreshApp,
+  ]);
 
   // Pengingat 1x sehari di luar aplikasi jika ada utang/piutang jatuh tempo
   useEffect(() => {
@@ -1980,13 +2126,13 @@ export function App() {
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              className="flex items-center gap-2 md:hidden text-left min-w-0"
+              className="flex items-center gap-1.5 sm:gap-2 md:hidden text-left min-w-0"
               title="Pengaturan Profil & Dompet"
             >
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] flex items-center justify-center overflow-hidden p-0.5 shrink-0">
+              <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] flex items-center justify-center overflow-hidden p-0.5 shrink-0">
                 <CatAvatarSvg />
               </div>
-              <span className="font-extrabold text-[#1E3A5F] text-sm sm:text-base tracking-tight whitespace-nowrap truncate">
+              <span className="font-extrabold text-[#1E3A5F] text-[13px] sm:text-base tracking-tight whitespace-nowrap truncate">
                 Catatanku <span className="text-[#F472B6]">ID</span>
               </span>
             </button>
@@ -1995,7 +2141,17 @@ export function App() {
               {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
             </div>
 
-            <div data-tour="header-actions" className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <div data-tour="header-actions" className="flex items-center gap-0.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleRefreshApp()}
+                disabled={isRefreshing}
+                title="Segarkan Data & Sinkronisasi Cloud"
+                aria-label="Segarkan data"
+                className="p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition active:scale-95 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 sm:w-5 sm:h-5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </button>
               <button
                 type="button"
                 onClick={() => setDarkMode((prev) => !prev)}
@@ -2061,6 +2217,23 @@ export function App() {
         </header>
 
         <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 space-y-6">
+          {(pullDistance > 12 || isRefreshing) && (
+            <div className="flex justify-center -mt-2 transition-all">
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border-2 border-[#B8E0F6] shadow-sm text-[11px] font-bold text-[#0369A1]">
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#DB2777]' : ''}`}
+                />
+                <span>
+                  {isRefreshing
+                    ? 'Menyegarkan data...'
+                    : pullDistance >= 52
+                      ? 'Lepaskan untuk refresh'
+                      : 'Tarik ke bawah untuk refresh'}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Global Admin Announcement Banner */}
           {systemControl.announcementEnabled && showAnnouncement && (
             <div
@@ -2831,6 +3004,7 @@ export function App() {
           {tab === 'reports' && (
             <ReportsTab
               transactions={transactions}
+              totalBalance={totalBalance}
               hideBalances={hideBalances}
               onRequestExport={(format, periodLabel, filteredTx) =>
                 setConfirmAction({
@@ -3780,6 +3954,29 @@ export function App() {
                   />
                 </label>
               )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isRefreshing}
+                onClick={async () => {
+                  await handleRefreshApp();
+                  setProfileModalOpen(false);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border-2 border-[#B8E0F6] font-bold text-[11px] transition disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                Segarkan Data
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl bg-[#F4FAFF] hover:bg-sky-50 text-[#1E3A5F] border-2 border-[#1E3A5F]/20 font-bold text-[11px] transition"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Muat Ulang Halaman
+              </button>
             </div>
 
             <button
@@ -5063,6 +5260,7 @@ export function App() {
             </div>
 
             {/* Lampiran Foto Struk / Nota */}
+            {!tourPreviewTxModal && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11px] font-bold text-slate-500">Foto Struk / Nota (Opsional)</label>
@@ -5115,6 +5313,7 @@ export function App() {
                 </button>
               )}
             </div>
+            )}
 
             {/* Tanggal & Dompet / Metode */}
             <div className="space-y-2">
