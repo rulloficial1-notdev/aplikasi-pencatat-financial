@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { apiClient, type RemoteFinanceState } from './apiClient';
 import {
@@ -16,8 +16,8 @@ const SCOPED_STORAGE_PREFIX = 'catatku_finance_state_v4_';
 const PENDING_SYNC_STORAGE_PREFIX = 'catatku_pending_sync_v1_';
 const LAST_HYDRATED_PREFIX = 'catatku_last_hydrated_v1_';
 const REMOTE_SYNC_TIMEOUT_MS = 5000;
-const REMOTE_WRITE_DEBOUNCE_MS = 5000; // Gabung perubahan cepat dalam 5 detik jadi 1x write
-const HYDRATE_CACHE_TTL_MS = 60 * 60 * 1000; // 60 menit — 1 user cukup 1x read per jam!
+const REMOTE_WRITE_DEBOUNCE_MS = 3000; // Gabung perubahan cepat dalam 3 detik jadi 1x write
+const HYDRATE_CACHE_TTL_MS = 15 * 1000; // 15 detik dedup; sinkronisasi real-time antar perangkat via onSnapshot
 
 interface QueuedRemoteWrite {
   userId: string;
@@ -101,30 +101,7 @@ export function createEmptyFinanceSnapshot(): UserFinanceSnapshot {
   };
 }
 
-export function applyTransactionToWallets(
-  wallets: Wallet[],
-  tx: Transaction,
-  reverse = false,
-): Wallet[] {
-  const sign = reverse ? -1 : 1;
-  return wallets.map((w) => {
-    if (tx.type === 'income' && w.id === tx.walletId) {
-      return { ...w, balance: w.balance + sign * tx.amount };
-    }
-    if (tx.type === 'expense' && w.id === tx.walletId) {
-      return { ...w, balance: w.balance - sign * tx.amount };
-    }
-    if (tx.type === 'transfer') {
-      if (w.id === tx.walletId) {
-        return { ...w, balance: w.balance - sign * tx.amount };
-      }
-      if (tx.toWalletId && w.id === tx.toWalletId) {
-        return { ...w, balance: w.balance + sign * tx.amount };
-      }
-    }
-    return w;
-  });
-}
+export { applyTransactionToWallets } from './financeMath';
 
 export function hasMeaningfulFinanceData(state: UserFinanceSnapshot | null | undefined): boolean {
   if (!state) return false;
@@ -376,8 +353,9 @@ export async function hydrateFinanceSnapshot(
   }
 
   try {
+    const financeRef = doc(db, 'user_finance', userId);
     const docSnap = await withRemoteTimeout(
-      getDoc(doc(db, 'user_finance', userId)),
+      getDocFromServer(financeRef).catch(() => getDoc(financeRef)),
       'Memuat Firestore pencatatan',
     );
     if (docSnap.exists()) {
@@ -464,4 +442,30 @@ export async function persistFinanceSnapshot(
   }
 
   return nextState;
+}
+
+export function subscribeFinanceSnapshot(
+  userId: string | null,
+  onRemoteUpdate: (snapshot: UserFinanceSnapshot) => void,
+): () => void {
+  if (!userId) return () => {};
+  const financeDoc = doc(db, 'user_finance', userId);
+  return onSnapshot(
+    financeDoc,
+    (snap) => {
+      if (!snap.exists()) return;
+      // Jangan timpa mutasi lokal yang sedang mengantre untuk dikirim ke cloud
+      if (queuedRemoteWrite?.userId === userId || hasPendingFinanceSync(userId)) return;
+      const remote = normalizeSnapshot(snap.data());
+      const local = loadLocalFinanceSnapshot(userId);
+      if (remote.updatedAt > local.updatedAt) {
+        saveLocalFinanceSnapshot(userId, remote);
+        markHydratedNow(userId);
+        onRemoteUpdate(remote);
+      }
+    },
+    () => {
+      // Abaikan error listener sementara (offline)
+    },
+  );
 }

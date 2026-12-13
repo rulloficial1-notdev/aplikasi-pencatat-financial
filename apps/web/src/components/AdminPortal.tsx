@@ -340,9 +340,9 @@ export function AdminPortal() {
   });
   const captchaCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Load systemControl once for Turnstile siteKey on login page (cached 15m + /app-config.json)
+  // Load fresh systemControl for Turnstile siteKey on login page
   useEffect(() => {
-    fetchSystemControl()
+    fetchSystemControl({ force: true })
       .then((cfg) => setSysControl(cfg))
       .catch(() => {});
   }, []);
@@ -726,7 +726,7 @@ export function AdminPortal() {
   useEffect(() => {
     if (!adminAuthed) return;
     void syncAdminSnapshot(true);
-    fetchAdminNotificationConfig()
+    fetchAdminNotificationConfig({ force: true })
       .then((cfg) => setNotifConfig(cfg))
       .catch(() => {});
   }, [adminAuthed, syncAdminSnapshot]);

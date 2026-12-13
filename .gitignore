@@ -14,3 +14,8 @@ apps/web/android/build/
 # Flutter / Dart build artifacts
 apps/mobile-dart/.dart_tool/
 apps/mobile-dart/build/
+
+# Keystores & Wrangler local cache
+*.jks
+*.keystore
+.wrangler/

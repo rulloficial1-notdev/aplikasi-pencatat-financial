@@ -39,7 +39,10 @@ export interface DebtItem {
   amount: number;
   kind: 'debt' | 'receivable'; // debt = kita berutang, receivable = piutang
   paid: boolean;
+  paidAmount?: number;
   dueDate: string;
+  note?: string;
+  walletId?: string;
 }
 
 export interface QuickTemplate {
@@ -48,4 +51,9 @@ export interface QuickTemplate {
   amount: number;
   category: string;
   icon: 'coffee' | 'bike' | 'utensils';
+}
+
+export interface CustomCategoriesConfig {
+  expense: string[];
+  income: string[];
 }

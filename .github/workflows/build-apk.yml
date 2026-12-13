@@ -35,40 +35,57 @@ jobs:
         working-directory: apps/web
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Android APK (Signed Release if secrets set, else Debug fallback)
         working-directory: apps/web/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > /tmp/catatanku-release.jks
+            export ANDROID_KEYSTORE_PATH=/tmp/catatanku-release.jks
+            ./gradlew assembleRelease
+            rm -f /tmp/catatanku-release.jks
+            cp app/build/outputs/apk/release/app-release.apk /tmp/catatanku-built.apk
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets belum diset; fallback ke assembleDebug."
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk /tmp/catatanku-built.apk
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Catatanku-ID-debug-apk
-          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Catatanku-ID-apk
+          path: /tmp/catatanku-built.apk
 
       - name: Prepare Release APK
         run: |
-          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatanku-id-v2.0.5.apk
-          cp apps/web/android/app/build/outputs/apk/debug/app-debug.apk catatan-id.apk
+          cp /tmp/catatanku-built.apk catatanku-id-v2.0.6.apk
+          cp /tmp/catatanku-built.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.5
-          name: Catatanku ID v2.0.5
+          tag_name: v2.0.6
+          name: Catatanku ID v2.0.6
           body: |
-            Pembaruan Catatanku ID v2.0.5 [versionCode:7]
-            - Tur panduan interaktif 13 langkah lengkap dengan sorotan fitur, contoh tampilan (SS), jeda baca otomatis, dan live preview form (Isi Saldo Awal, Catat Transaksi, Catat Utang & Piutang)
-            - Panduan otomatis muncul di awal sampai user mencentang "Saya sudah mengerti" dengan popup konfirmasi ramah
-            - Fitur "Isi Saldo Awal Kamu" agar saldo tidak mulai dari Rp 0, tombol Sesuaikan saldo dompet, modal Anggaran & Setor Target nominal bebas
-            - Dropdown Dompet baru dengan ikon uang/kartu/e-wallet dan saldo live, tata letak header bersih (Logout dipindah ke Akun Saya), serta desain baru kartu Transaksi Terbaru
+            Pembaruan Catatanku ID v2.0.6 [versionCode:8]
+            - Sinkronisasi real-time Mode Maintenance, QRIS, pengumuman, status akun, dan data keuangan antar perangkat (tanpa tertahan cache lama)
+            - Filter periode (Bulan Ini / Bulan Lalu / Semua / Pilih Bulan) & grafik tren arus kas 6 bulan di Laporan + Backup/Impor JSON
+            - Pencarian & filter transaksi (kategori, dompet, tipe, bulan), catatan tambahan transaksi, serta validasi anggaran khusus bulan berjalan
+            - Kelola penuh Dompet (edit/hapus), Anggaran (edit/hapus), Target Tabungan (edit/hapus & potong saldo dompet), Utang/Piutang (edit/hapus/cicil/jatuh tempo), kategori & pintasan Catat Cepat kustom
+            - Privasi & keamanan: sembunyikan nominal saldo dan Kunci PIN 4-6 digit
+            - Dukungan signed Release APK saat keystore GitHub Secrets dikonfigurasi
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.5.apk
+            catatanku-id-v2.0.6.apk
             catatan-id.apk
 
-      - name: Mark v2.0.5 as Latest Release
+      - name: Mark v2.0.6 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.5 --latest
+        run: gh release edit v2.0.6 --latest

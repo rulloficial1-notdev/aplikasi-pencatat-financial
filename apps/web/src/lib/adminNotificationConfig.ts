@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { adminDb, db } from './firebase';
 import { apiClient } from './apiClient';
 
@@ -291,7 +291,7 @@ export function saveAdminNotificationConfigLocal(config: AdminNotificationSystem
 }
 
 const ADMIN_NOTIF_FETCHED_AT_KEY = 'catatku_admin_notif_fetched_at_v1';
-const ADMIN_NOTIF_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
+const ADMIN_NOTIF_CACHE_TTL_MS = 5 * 60 * 1000; // 5 menit
 
 export async function fetchAdminNotificationConfig(options?: {
   force?: boolean;
@@ -325,7 +325,8 @@ export async function fetchAdminNotificationConfig(options?: {
   }
 
   try {
-    const snap = await getDoc(doc(db, 'system_config', 'notifications'));
+    const notifRef = doc(db, 'system_config', 'notifications');
+    const snap = await getDocFromServer(notifRef).catch(() => getDoc(notifRef));
     if (snap.exists()) {
       const normalized = normalizeConfig(snap.data());
       saveAdminNotificationConfigLocal(normalized);

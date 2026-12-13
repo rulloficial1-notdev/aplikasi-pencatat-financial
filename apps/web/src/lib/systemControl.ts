@@ -3,8 +3,10 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -35,7 +37,7 @@ export interface SystemControlConfig {
 
 export const SYSTEM_CONTROL_STORAGE_KEY = 'catatku_system_control_v1';
 const SYSTEM_CONTROL_FETCHED_AT_KEY = 'catatku_system_control_fetched_at_v1';
-const SYSTEM_CONTROL_CACHE_TTL_MS = 30 * 60 * 1000; // 30 menit — ultra hemat kuota read Firestore (sinkron instan antar tab tetap aktif)
+const SYSTEM_CONTROL_CACHE_TTL_MS = 15 * 1000; // 15 detik burst-dedup; update real-time tetap jalan via onSnapshot
 
 const ENV_TURNSTILE_SITE_KEY =
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
@@ -137,6 +139,25 @@ export function saveSystemControlLocal(config: SystemControlConfig): void {
   }
 }
 
+async function fetchStaticAppConfig(): Promise<SystemControlConfig | null> {
+  try {
+    const res = await fetch(`/app-config.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      return normalizeSystemControl(await res.json());
+    }
+  } catch {
+    // Abaikan jika offline / native
+  }
+  return null;
+}
+
+function pickNewerConfig(
+  remoteCfg: SystemControlConfig,
+  staticCfg: SystemControlConfig | null,
+): SystemControlConfig {
+  return staticCfg && staticCfg.updatedAt > remoteCfg.updatedAt ? staticCfg : remoteCfg;
+}
+
 export async function fetchSystemControl(options?: {
   force?: boolean;
 }): Promise<SystemControlConfig> {
@@ -153,23 +174,15 @@ export async function fetchSystemControl(options?: {
   }
 
   // 1. Cek file statis /app-config.json dari CDN Cloudflare Pages (0 kuota Firestore)
-  let staticCfg: SystemControlConfig | null = null;
-  try {
-    const res = await fetch('/app-config.json', { cache: 'no-store' });
-    if (res.ok) {
-      staticCfg = normalizeSystemControl(await res.json());
-    }
-  } catch {
-    // Abaikan jika offline / native
-  }
+  const staticCfg = await fetchStaticAppConfig();
 
-  // 2. Cek override dinamis dari Admin (Firestore system_config/app_control, dicache 15 menit)
+  // 2. Cek override dinamis dari Admin (Firestore system_config/app_control, selalu bypass cache memori SDK)
+  const controlRef = doc(db, 'system_config', 'app_control');
   try {
-    const snap = await getDoc(doc(db, 'system_config', 'app_control'));
+    const snap = await getDocFromServer(controlRef).catch(() => getDoc(controlRef));
     if (snap.exists()) {
       const remoteCfg = normalizeSystemControl(snap.data());
-      const winner =
-        staticCfg && staticCfg.updatedAt > remoteCfg.updatedAt ? staticCfg : remoteCfg;
+      const winner = pickNewerConfig(remoteCfg, staticCfg);
       saveSystemControlLocal(winner);
       return winner;
     }
@@ -183,6 +196,35 @@ export async function fetchSystemControl(options?: {
   }
 
   return loadSystemControlLocal();
+}
+
+export function subscribeSystemControl(
+  onUpdate: (config: SystemControlConfig) => void,
+): () => void {
+  const controlRef = doc(db, 'system_config', 'app_control');
+  return onSnapshot(
+    controlRef,
+    (snap) => {
+      if (snap.exists()) {
+        const remoteCfg = normalizeSystemControl(snap.data());
+        saveSystemControlLocal(remoteCfg);
+        onUpdate(remoteCfg);
+        return;
+      }
+      void fetchStaticAppConfig().then((staticCfg) => {
+        if (staticCfg) {
+          saveSystemControlLocal(staticCfg);
+          onUpdate(staticCfg);
+        }
+      });
+    },
+    () => {
+      // Jika listener gagal sementara (offline), fallback ke fetch biasa
+      void fetchSystemControl({ force: true })
+        .then((cfg) => onUpdate(cfg))
+        .catch(() => {});
+    },
+  );
 }
 
 export async function saveSystemControlRemote(

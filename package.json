@@ -9,6 +9,7 @@
   "scripts": {
     "dev:web": "npm run dev -w @catatku/web",
     "build:web": "npm run build -w @catatku/web",
+    "test": "node --test scripts/finance.test.mjs",
     "check": "node scripts/check-catatanku.mjs"
   }
 }

@@ -1,0 +1,328 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  Download,
+  FileJson,
+  TrendingDown,
+  TrendingUp,
+  Upload,
+} from 'lucide-react';
+import { formatRupiah } from '../data/initialData';
+import {
+  computeMonthlyCashflowSeries,
+  filterTransactionsByPeriod,
+  getCurrentMonthKey,
+  getPreviousMonthKey,
+  maskMoneyDisplay,
+} from '../lib/financeMath';
+import type { ExportFormat } from '../lib/exportFiles';
+import type { Transaction } from '../types/finance';
+import { CatPieChartEmptySvg, CatQuestionNotebookSvg } from './PastelIllustrations';
+
+interface ReportsTabProps {
+  transactions: Transaction[];
+  hideBalances: boolean;
+  onRequestExport: (format: ExportFormat, periodLabel: string, filteredTx: Transaction[]) => void;
+  onExportBackupJson: () => void;
+  onImportBackupJson: (file: File) => Promise<void>;
+}
+
+type PeriodMode = 'this_month' | 'last_month' | 'all' | 'custom';
+
+export function ReportsTab({
+  transactions,
+  hideBalances,
+  onRequestExport,
+  onExportBackupJson,
+  onImportBackupJson,
+}: ReportsTabProps) {
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('this_month');
+  const [customMonth, setCustomMonth] = useState<string>(() => getCurrentMonthKey());
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeMonthKey = useMemo(() => {
+    if (periodMode === 'this_month') return getCurrentMonthKey();
+    if (periodMode === 'last_month') return getPreviousMonthKey();
+    if (periodMode === 'custom') return customMonth || getCurrentMonthKey();
+    return 'all' as const;
+  }, [periodMode, customMonth]);
+
+  const periodLabel = useMemo(() => {
+    if (periodMode === 'this_month') return 'Bulan Ini';
+    if (periodMode === 'last_month') return 'Bulan Lalu';
+    if (periodMode === 'all') return 'Semua Waktu';
+    return customMonth;
+  }, [periodMode, customMonth]);
+
+  const filteredTx = useMemo(
+    () => filterTransactionsByPeriod(transactions, activeMonthKey),
+    [transactions, activeMonthKey],
+  );
+
+  const periodIncome = useMemo(
+    () => filteredTx.filter((t) => t.type === 'income').reduce((a, c) => a + c.amount, 0),
+    [filteredTx],
+  );
+  const periodExpense = useMemo(
+    () => filteredTx.filter((t) => t.type === 'expense').reduce((a, c) => a + c.amount, 0),
+    [filteredTx],
+  );
+
+  const cashflowSeries = useMemo(() => computeMonthlyCashflowSeries(transactions, 6), [transactions]);
+  const maxCashflowVal = useMemo(
+    () => Math.max(1, ...cashflowSeries.flatMap((m) => [m.income, m.expense])),
+    [cashflowSeries],
+  );
+
+  const categoryEntries = useMemo(() => {
+    const byCat: Record<string, number> = {};
+    filteredTx
+      .filter((t) => t.type === 'expense')
+      .forEach((t) => {
+        byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+      });
+    return Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  }, [filteredTx]);
+
+  const colors = ['#7dd3fc', '#f9a8d4', '#bae6fd', '#fbcfe8', '#cbd5e1'];
+  let donutOffset = 0;
+
+  return (
+    <section className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-[#B8E0F6] shadow-sm space-y-5">
+      <div data-tour="reports-section" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-extrabold text-[#1E3A5F] text-lg">Laporan Keuangan</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Ringkasan arus kas ({periodLabel}) • {filteredTx.length} transaksi
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onRequestExport('csv', periodLabel, filteredTx)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#B8E0F6] hover:bg-sky-200 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] font-extrabold text-xs transition whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Ekspor CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => onRequestExport('xlsx', periodLabel, filteredTx)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#FFB7D5] hover:bg-pink-300 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] font-extrabold text-xs transition whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Ekspor Excel
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Periode */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'this_month', label: 'Bulan Ini' },
+              { id: 'last_month', label: 'Bulan Lalu' },
+              { id: 'all', label: 'Semua Waktu' },
+              { id: 'custom', label: 'Pilih Bulan' },
+            ] as Array<{ id: PeriodMode; label: string }>
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPeriodMode(item.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                periodMode === item.id
+                  ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                  : 'bg-[#F8FCFF] text-slate-600 border-[#B8E0F6] hover:bg-sky-50'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+          {periodMode === 'custom' && (
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-xs font-bold text-[#1E3A5F]">
+              <Calendar className="w-3.5 h-3.5 text-[#DB2777]" />
+              <input
+                type="month"
+                value={customMonth}
+                onChange={(e) => setCustomMonth(e.target.value)}
+                className="bg-transparent text-xs font-bold text-[#1E3A5F] focus:outline-none"
+              />
+            </label>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="relative p-4 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6] overflow-hidden">
+            <div className="flex items-center gap-1 text-xs font-semibold text-[#0369A1]">
+              <span>Pemasukan</span>
+              <TrendingUp className="w-3.5 h-3.5" />
+            </div>
+            <p className="text-lg sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+              {maskMoneyDisplay(formatRupiah(periodIncome), hideBalances)}
+            </p>
+          </div>
+
+          <div className="relative p-4 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] overflow-hidden">
+            <div className="flex items-center gap-1 text-xs font-semibold text-[#BE185D]">
+              <span>Pengeluaran</span>
+              <TrendingDown className="w-3.5 h-3.5" />
+            </div>
+            <p className="text-lg sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+              {maskMoneyDisplay(formatRupiah(periodExpense), hideBalances)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between p-4 rounded-2xl bg-[#FFF9E6] border border-amber-200/80">
+        <div>
+          <p className="text-xs font-semibold text-amber-900/70">Selisih Bersih ({periodLabel})</p>
+          <p className="text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+            {maskMoneyDisplay(formatRupiah(periodIncome - periodExpense), hideBalances)}
+          </p>
+        </div>
+        <CatQuestionNotebookSvg />
+      </div>
+
+      {/* Tren Arus Kas 6 Bulan Terakhir */}
+      <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="font-bold text-[#1E3A5F] text-sm">Tren 6 Bulan Terakhir</h4>
+          <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-sky-300 inline-block" />
+              Masuk
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-pink-300 inline-block" />
+              Keluar
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-6 gap-2 items-end h-32 p-3 rounded-2xl bg-[#F8FCFF] border border-[#B8E0F6]/70">
+          {cashflowSeries.map((m) => {
+            const incH = Math.max(m.income > 0 ? 10 : 3, Math.round((m.income / maxCashflowVal) * 86));
+            const expH = Math.max(m.expense > 0 ? 10 : 3, Math.round((m.expense / maxCashflowVal) * 86));
+            return (
+              <div key={m.monthKey} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div className="flex items-end gap-1 h-[90px]">
+                  <div
+                    className="w-3 sm:w-4 rounded-t-md bg-sky-300 transition-all"
+                    style={{ height: `${incH}px` }}
+                    title={`Masuk ${m.label}: ${formatRupiah(m.income)}`}
+                  />
+                  <div
+                    className="w-3 sm:w-4 rounded-t-md bg-pink-300 transition-all"
+                    style={{ height: `${expH}px` }}
+                    title={`Keluar ${m.label}: ${formatRupiah(m.expense)}`}
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-[#1E3A5F]">{m.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Kategori Donut Chart (SVG) */}
+      <div className="pt-4 border-t border-slate-100">
+        <h4 className="font-bold text-[#1E3A5F] text-sm mb-3">
+          Proporsi Pengeluaran per Kategori ({periodLabel})
+        </h4>
+        {categoryEntries.length === 0 ? (
+          <div className="flex flex-col items-center text-center py-4">
+            <CatPieChartEmptySvg />
+            <p className="text-xs font-bold text-[#1E3A5F] mt-2">Belum ada data pengeluaran.</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Catat transaksi atau ubah filter periode untuk melihat grafik kategori!
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row items-center gap-6">
+            <svg viewBox="0 0 36 36" className="w-36 h-36 -rotate-90 shrink-0">
+              {categoryEntries.map(([cat, val], idx) => {
+                const pct = periodExpense > 0 ? (val / periodExpense) * 100 : 0;
+                const dash = `${pct} ${100 - pct}`;
+                const el = (
+                  <circle
+                    key={cat}
+                    cx="18"
+                    cy="18"
+                    r="15.915"
+                    fill="transparent"
+                    stroke={colors[idx % colors.length]}
+                    strokeWidth="4.5"
+                    strokeDasharray={dash}
+                    strokeDashoffset={-donutOffset}
+                  />
+                );
+                donutOffset += pct;
+                return el;
+              })}
+            </svg>
+            <div className="flex-1 w-full space-y-2">
+              {categoryEntries.map(([cat, val], idx) => {
+                const pct = periodExpense > 0 ? Math.round((val / periodExpense) * 100) : 0;
+                return (
+                  <div key={cat} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-3 h-3 rounded-full"
+                        style={{ backgroundColor: colors[idx % colors.length] }}
+                      />
+                      <span className="font-medium text-slate-700">{cat}</span>
+                    </div>
+                    <span className="text-slate-500 tabular-nums">
+                      {maskMoneyDisplay(formatRupiah(val), hideBalances)} ({pct}%)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Backup & Restore JSON */}
+      <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h4 className="font-bold text-[#1E3A5F] text-xs sm:text-sm">Cadangan &amp; Pulihkan Data (.json)</h4>
+          <p className="text-[11px] text-slate-400">
+            Simpan salinan lengkap dompet, transaksi, anggaran, target, &amp; utang atau impor kembali.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onExportBackupJson}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#F4FAFF] hover:bg-sky-100 text-[#0369A1] border border-[#B8E0F6] text-xs font-bold transition"
+          >
+            <FileJson className="w-3.5 h-3.5" />
+            Backup JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border border-[#FFB7D5] text-xs font-bold transition"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Impor JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void onImportBackupJson(file);
+            }}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}

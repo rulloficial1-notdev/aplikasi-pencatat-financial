@@ -7,17 +7,17 @@ import { ConfirmActionModal } from './ConfirmActionModal';
 import { DonationQrisModal } from './DonationQrisModal';
 import { SuccessPopup } from './KawaiiPopups';
 import {
-  fetchSystemControl,
   loadSystemControlLocal,
+  subscribeSystemControl,
   type SystemControlConfig,
 } from '../lib/systemControl';
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const FALLBACK_VERSION = '2.0.5';
-const FALLBACK_APK_NAME = 'catatanku-id-v2.0.5.apk';
+const FALLBACK_VERSION = '2.0.6';
+const FALLBACK_APK_NAME = 'catatanku-id-v2.0.6.apk';
 const FALLBACK_APK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.5/catatanku-id-v2.0.5.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.6/catatanku-id-v2.0.6.apk';
 
 function parseSemverScore(raw: string): number {
   const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
@@ -37,9 +37,7 @@ export function DownloadPage() {
   });
 
   useEffect(() => {
-    fetchSystemControl()
-      .then((cfg) => setSysControl(cfg))
-      .catch(() => {});
+    return subscribeSystemControl((cfg) => setSysControl(cfg));
   }, []);
 
   useEffect(() => {

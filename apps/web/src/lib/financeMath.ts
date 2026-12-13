@@ -1,0 +1,246 @@
+import type { Budget, DebtItem, Transaction, TransactionType, Wallet } from '../types/finance';
+
+export function applyTransactionToWallets(
+  wallets: Wallet[],
+  tx: Transaction,
+  reverse = false,
+): Wallet[] {
+  const sign = reverse ? -1 : 1;
+  return wallets.map((w) => {
+    if (tx.type === 'income' && w.id === tx.walletId) {
+      return { ...w, balance: w.balance + sign * tx.amount };
+    }
+    if (tx.type === 'expense' && w.id === tx.walletId) {
+      return { ...w, balance: w.balance - sign * tx.amount };
+    }
+    if (tx.type === 'transfer') {
+      if (w.id === tx.walletId) {
+        return { ...w, balance: w.balance - sign * tx.amount };
+      }
+      if (tx.toWalletId && w.id === tx.toWalletId) {
+        return { ...w, balance: w.balance + sign * tx.amount };
+      }
+    }
+    return w;
+  });
+}
+
+export function getMonthKey(isoDate: string): string {
+  if (!isoDate || isoDate.length < 7) return '';
+  return isoDate.slice(0, 7);
+}
+
+export function getCurrentMonthKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function getPreviousMonthKey(now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return getCurrentMonthKey(d);
+}
+
+export function filterTransactionsByPeriod(
+  transactions: Transaction[],
+  monthKey: string | 'all',
+): Transaction[] {
+  if (!monthKey || monthKey === 'all') return transactions;
+  return transactions.filter((t) => getMonthKey(t.date) === monthKey);
+}
+
+export function computeMonthlyBudgetSpend(
+  transactions: Transaction[],
+  category: string,
+  monthKey = getCurrentMonthKey(),
+): number {
+  return transactions
+    .filter(
+      (t) =>
+        t.type === 'expense' &&
+        t.category === category &&
+        getMonthKey(t.date) === monthKey,
+    )
+    .reduce((sum, t) => sum + t.amount, 0);
+}
+
+export function computeMonthlyCashflowSeries(
+  transactions: Transaction[],
+  monthsCount = 6,
+  now = new Date(),
+): Array<{ monthKey: string; label: string; income: number; expense: number }> {
+  const result: Array<{ monthKey: string; label: string; income: number; expense: number }> = [];
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = getCurrentMonthKey(d);
+    const label = monthNames[d.getMonth()] || key;
+    let income = 0;
+    let expense = 0;
+    for (const tx of transactions) {
+      if (getMonthKey(tx.date) !== key) continue;
+      if (tx.type === 'income') income += tx.amount;
+      else if (tx.type === 'expense') expense += tx.amount;
+    }
+    result.push({ monthKey: key, label, income, expense });
+  }
+  return result;
+}
+
+export function getDebtRemainingAmount(debt: DebtItem): number {
+  if (debt.paid) return 0;
+  const paidAmt = typeof debt.paidAmount === 'number' && debt.paidAmount > 0 ? debt.paidAmount : 0;
+  return Math.max(0, debt.amount - paidAmt);
+}
+
+export function applyPartialDebtPayment(debt: DebtItem, payAmount: number): DebtItem {
+  const safePay = Math.max(0, Math.round(payAmount));
+  const currentPaid = typeof debt.paidAmount === 'number' && debt.paidAmount > 0 ? debt.paidAmount : 0;
+  const nextPaidAmount = Math.min(debt.amount, currentPaid + safePay);
+  return {
+    ...debt,
+    paidAmount: nextPaidAmount,
+    paid: nextPaidAmount >= debt.amount,
+  };
+}
+
+export function filterTransactions(
+  transactions: Transaction[],
+  criteria: {
+    query?: string;
+    type?: TransactionType | 'all';
+    walletId?: string | 'all';
+    monthKey?: string | 'all';
+  },
+): Transaction[] {
+  const q = (criteria.query || '').trim().toLowerCase();
+  return transactions.filter((tx) => {
+    if (criteria.type && criteria.type !== 'all' && tx.type !== criteria.type) return false;
+    if (
+      criteria.walletId &&
+      criteria.walletId !== 'all' &&
+      tx.walletId !== criteria.walletId &&
+      tx.toWalletId !== criteria.walletId
+    ) {
+      return false;
+    }
+    if (criteria.monthKey && criteria.monthKey !== 'all' && getMonthKey(tx.date) !== criteria.monthKey) {
+      return false;
+    }
+    if (q) {
+      const hay = `${tx.title} ${tx.category} ${tx.note || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export function validateBudgetUsage(budget: Budget, spent: number): {
+  percent: number;
+  status: 'safe' | 'warning' | 'over';
+} {
+  const pct = budget.limit > 0 ? Math.round((spent / budget.limit) * 100) : 0;
+  if (spent > budget.limit) return { percent: pct, status: 'over' };
+  if (pct >= 80) return { percent: pct, status: 'warning' };
+  return { percent: pct, status: 'safe' };
+}
+
+export function maskMoneyDisplay(formatted: string, hidden: boolean): string {
+  return hidden ? 'Rp ••••••' : formatted;
+}
+
+export function validateBackupPayload(raw: unknown): {
+  wallets: Wallet[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  goals: Array<{ id: string; name: string; target: number; current: number }>;
+  debts: DebtItem[];
+} | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const root = raw as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : root;
+
+  if (!Array.isArray(data.wallets) || !Array.isArray(data.transactions)) {
+    return null;
+  }
+
+  const wallets: Wallet[] = data.wallets
+    .filter(
+      (w): w is Wallet =>
+        Boolean(w && typeof w === 'object' && typeof (w as Wallet).id === 'string' && typeof (w as Wallet).name === 'string'),
+    )
+    .map((w) => ({
+      id: w.id,
+      name: w.name.trim() || 'Dompet',
+      balance: Number.isFinite(Number(w.balance)) ? Number(w.balance) : 0,
+      accent: w.accent === 'pink' || w.accent === 'slate' ? w.accent : 'sky',
+    }));
+
+  if (wallets.length === 0) return null;
+
+  const transactions: Transaction[] = data.transactions
+    .filter(
+      (t): t is Transaction =>
+        Boolean(
+          t &&
+            typeof t === 'object' &&
+            typeof (t as Transaction).id === 'string' &&
+            typeof (t as Transaction).amount === 'number',
+        ),
+    )
+    .map((t) => ({
+      id: t.id,
+      title: String(t.title || t.category || 'Transaksi'),
+      amount: Math.max(0, Number(t.amount) || 0),
+      type: t.type === 'income' || t.type === 'transfer' ? t.type : 'expense',
+      category: String(t.category || 'Lainnya'),
+      walletId: String(t.walletId || wallets[0].id),
+      ...(t.toWalletId ? { toWalletId: String(t.toWalletId) } : {}),
+      date: String(t.date || new Date().toISOString().slice(0, 10)),
+      ...(t.note ? { note: String(t.note) } : {}),
+    }));
+
+  const budgets: Budget[] = Array.isArray(data.budgets)
+    ? data.budgets
+        .filter((b): b is Budget => Boolean(b && typeof b === 'object' && typeof (b as Budget).category === 'string'))
+        .map((b) => ({
+          id: String(b.id || 'b-' + Date.now()),
+          category: String(b.category),
+          limit: Math.max(0, Number(b.limit) || 0),
+          accent: b.accent === 'pink' ? 'pink' : 'sky',
+        }))
+    : [];
+
+  const goals = Array.isArray(data.goals)
+    ? data.goals
+        .filter((g): g is { id: string; name: string; target: number; current: number } =>
+          Boolean(g && typeof g === 'object' && typeof (g as { name?: unknown }).name === 'string'),
+        )
+        .map((g) => ({
+          id: String(g.id || 'g-' + Date.now()),
+          name: String(g.name),
+          target: Math.max(1, Number(g.target) || 1),
+          current: Math.max(0, Number(g.current) || 0),
+        }))
+    : [];
+
+  const debts: DebtItem[] = Array.isArray(data.debts)
+    ? data.debts
+        .filter((d): d is DebtItem => Boolean(d && typeof d === 'object' && typeof (d as DebtItem).person === 'string'))
+        .map((d) => ({
+          id: String(d.id || 'd-' + Date.now()),
+          person: String(d.person),
+          amount: Math.max(0, Number(d.amount) || 0),
+          kind: d.kind === 'receivable' ? 'receivable' : 'debt',
+          paid: Boolean(d.paid),
+          dueDate: String(d.dueDate || ''),
+          ...(typeof d.paidAmount === 'number' ? { paidAmount: Math.max(0, d.paidAmount) } : {}),
+          ...(d.note ? { note: String(d.note) } : {}),
+          ...(d.walletId ? { walletId: String(d.walletId) } : {}),
+        }))
+    : [];
+
+  return { wallets, transactions, budgets, goals, debts };
+}
