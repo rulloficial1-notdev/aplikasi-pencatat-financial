@@ -48,7 +48,8 @@ export interface FinancialSummarySnapshot {
   activeGoalCount: number;
 }
 
-export const NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v2';
+export const NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v3';
+const LEGACY_NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v2';
 
 export const CHANNEL_CUSTOM_AUDIO = 'catatanku_custom_audio_v1';
 export const CHANNEL_TTS_SILENT = 'catatanku_tts_silent';
@@ -65,7 +66,7 @@ export const TEST_NOTIF_ID = 901;
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   soundMode: 'custom_audio',
-  ttsEnabled: true,
+  ttsEnabled: false,
   ttsRate: 1.0,
   ttsVolume: 1.0,
   morningEnabled: true,
@@ -111,18 +112,29 @@ export function isNativeCapacitor(): boolean {
 
 export function loadNotificationPreferences(): NotificationPreferences {
   try {
-    const raw = localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY) ??
+      localStorage.getItem(LEGACY_NOTIFICATION_PREFS_STORAGE_KEY);
+    const isLegacyMigration = !localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY) && Boolean(raw);
     if (!raw) return { ...DEFAULT_NOTIFICATION_PREFS };
     const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
+    const resolvedMode: NotificationSoundMode =
+      parsed.soundMode === 'standard' ||
+      parsed.soundMode === 'tts' ||
+      parsed.soundMode === 'custom_audio'
+        ? parsed.soundMode
+        : DEFAULT_NOTIFICATION_PREFS.soundMode;
+    // Migrasi dari v2: matikan TTS otomatis kecuali user memang memilih mode 'tts'
+    const resolvedTtsEnabled = isLegacyMigration
+      ? resolvedMode === 'tts'
+      : typeof parsed.ttsEnabled === 'boolean'
+        ? parsed.ttsEnabled
+        : resolvedMode === 'tts';
     return {
       ...DEFAULT_NOTIFICATION_PREFS,
       ...parsed,
-      soundMode:
-        parsed.soundMode === 'standard' ||
-        parsed.soundMode === 'tts' ||
-        parsed.soundMode === 'custom_audio'
-          ? parsed.soundMode
-          : DEFAULT_NOTIFICATION_PREFS.soundMode,
+      soundMode: resolvedMode,
+      ttsEnabled: resolvedTtsEnabled,
       ttsRate:
         typeof parsed.ttsRate === 'number' && Number.isFinite(parsed.ttsRate)
           ? Math.max(0.7, Math.min(1.4, parsed.ttsRate))
@@ -266,7 +278,7 @@ export function buildNotificationContent(
   const body = `Halo ${name}, ${shortParts.join(', ')}.`;
   const largeBody = detailLines.join('\n');
   const summaryText = `${periodTitle} Catatanku ID`;
-  const speechText = `${title}. ${detailLines.join('. ')}`;
+  const speechText = `${title}. ${body}`;
 
   return { title, body, largeBody, summaryText, speechText };
 }
@@ -285,11 +297,9 @@ async function playConfiguredNotificationAudio(
   slot: AdminTemplateSlot = 'broadcast',
   options?: { skipBundledNativeSound?: boolean },
 ): Promise<void> {
-  try {
-    const adminCfg = loadAdminNotificationConfigLocal();
-    const shouldPlayCustom =
-      prefs.soundMode === 'custom_audio' || adminCfg.activeSoundMode === 'custom_audio';
-    if (shouldPlayCustom) {
+  if (prefs.soundMode === 'custom_audio') {
+    try {
+      const adminCfg = loadAdminNotificationConfigLocal();
       const slotAudio = getAudioForSlot(adminCfg, slot);
       // On native Android, CHANNEL_CUSTOM_AUDIO already plays bundled sound_notifikasi.mp3,
       // so only play via Web Audio when an explicit custom admin audio clip exists (or on web).
@@ -298,14 +308,14 @@ async function playConfiguredNotificationAudio(
       }
       const src = slotAudio?.dataUrl || BUNDLED_CUSTOM_SOUND_URL;
       const rate = slotAudio?.playbackRate ?? 1.0;
-      const played = await playAudioDataUrl(src, prefs.ttsVolume, rate);
-      if (played) return;
+      await playAudioDataUrl(src, prefs.ttsVolume, rate);
+    } catch {
+      // Jangan fallback ke TTS jika user tidak memilih mode TTS
     }
-  } catch {
-    // Fallback to TTS below
+    return;
   }
 
-  if (prefs.ttsEnabled || prefs.soundMode === 'tts') {
+  if (prefs.soundMode === 'tts' && prefs.ttsEnabled) {
     await speakNotificationText(speechText, {
       rate: prefs.ttsRate,
       volume: prefs.ttsVolume,
@@ -600,7 +610,7 @@ export async function sendTestNotification(
   const speechText = options?.speechText || `${title}. ${largeBody}`;
   const useSilentChannel = prefs.soundMode === 'tts';
   const shouldPlayForegroundAudio =
-    prefs.soundMode === 'custom_audio' || prefs.ttsEnabled || prefs.soundMode === 'tts';
+    prefs.soundMode === 'custom_audio' || (prefs.soundMode === 'tts' && prefs.ttsEnabled);
   const targetChannelId =
     prefs.soundMode === 'custom_audio'
       ? CHANNEL_CUSTOM_AUDIO
@@ -851,11 +861,11 @@ export async function listenForegroundMessages(
       (action) => {
         const notification = action.notification;
         const prefs = getPrefs();
-        if (prefs.ttsEnabled || prefs.soundMode === 'tts') {
+        if (prefs.soundMode === 'tts' && prefs.ttsEnabled) {
           const extraSpeech =
             notification.extra && typeof notification.extra.speechText === 'string'
               ? notification.extra.speechText
-              : `${notification.title || 'Catatanku ID'}. ${notification.largeBody || notification.body || ''}`;
+              : `${notification.title || 'Catatanku ID'}. ${notification.body || ''}`;
           void speakNotificationText(extraSpeech, {
             rate: prefs.ttsRate,
             volume: prefs.ttsVolume,

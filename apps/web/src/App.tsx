@@ -63,11 +63,13 @@ import {
   subscribeFinanceSnapshot,
 } from './lib/financeSync';
 import {
+  advanceRecurringDate,
   applyPartialDebtPayment,
   computeMonthlyBudgetSpend,
   filterTransactions,
   getCurrentMonthKey,
   maskMoneyDisplay,
+  processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
 } from './lib/financeMath';
@@ -105,6 +107,7 @@ import { ReportsTab } from './components/ReportsTab';
 import { WalletsTab } from './components/WalletsTab';
 import { GoalsTab } from './components/GoalsTab';
 import { PinLockScreen } from './components/PinLockScreen';
+import { RecurringSection } from './components/RecurringSection';
 import {
   formatHariTanggal,
   formatNominalInput,
@@ -119,6 +122,7 @@ import type {
   CustomCategoriesConfig,
   DebtItem,
   QuickTemplate,
+  RecurringRule,
   SavingsGoal,
   Transaction,
   TransactionType,
@@ -401,12 +405,13 @@ export function App() {
   const [debts, setDebts] = useState<DebtItem[]>([]);
   const [goals, setGoals] = useState<typeof INITIAL_GOALS>([]);
   const [budgets, setBudgets] = useState<typeof INITIAL_BUDGETS>([]);
+  const [recurring, setRecurring] = useState<RecurringRule[]>([]);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
 
   const mutationSeqRef = useRef(0);
-  const financeRef = useRef({ wallets, transactions, budgets, goals, debts });
-  financeRef.current = { wallets, transactions, budgets, goals, debts };
+  const financeRef = useRef({ wallets, transactions, budgets, goals, debts, recurring });
+  financeRef.current = { wallets, transactions, budgets, goals, debts, recurring };
 
   useEffect(() => {
     if (!authReady || (!user && !guestMode)) return;
@@ -414,12 +419,49 @@ export function App() {
     const startSeq = mutationSeqRef.current;
     const activeUid = user ? user.uid : null;
 
-    const applySnapshot = (snapshot: ReturnType<typeof createEmptyFinanceSnapshot>) => {
+    const applySnapshot = (
+      snapshot: ReturnType<typeof createEmptyFinanceSnapshot>,
+      runDueRecurring = false,
+    ) => {
+      const rules = Array.isArray(snapshot.recurring) ? snapshot.recurring : [];
+      if (runDueRecurring && rules.length > 0) {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const processed = processDueRecurringRules(
+          { wallets: snapshot.wallets, transactions: snapshot.transactions, recurring: rules },
+          todayIso,
+        );
+        if (processed.generatedCount > 0) {
+          const nextState = {
+            ...snapshot,
+            wallets: processed.wallets,
+            transactions: processed.transactions,
+            recurring: processed.recurring,
+          };
+          setWallets(nextState.wallets);
+          setTransactions(nextState.transactions);
+          setBudgets(nextState.budgets);
+          setGoals(nextState.goals);
+          setDebts(nextState.debts);
+          setRecurring(nextState.recurring);
+          void persistFinanceSnapshot(activeUid, {
+            wallets: nextState.wallets,
+            transactions: nextState.transactions,
+            budgets: nextState.budgets,
+            goals: nextState.goals,
+            debts: nextState.debts,
+            recurring: nextState.recurring,
+          }).catch(() => {});
+          setSaveNotif(`${processed.generatedCount} transaksi rutin otomatis dicatat!`);
+          return;
+        }
+      }
+
       setWallets(snapshot.wallets);
       setTransactions(snapshot.transactions);
       setBudgets(snapshot.budgets);
       setGoals(snapshot.goals);
       setDebts(snapshot.debts);
+      setRecurring(rules);
       if (snapshot.wallets.length > 0) {
         setTxWalletId((prev) =>
           snapshot.wallets.some((w) => w.id === prev) ? prev : snapshot.wallets[0].id,
@@ -437,7 +479,7 @@ export function App() {
         if (cancelled) return;
         // Guard against stale async hydration overwriting newer mutations
         if (mutationSeqRef.current !== startSeq) return;
-        applySnapshot(snapshot);
+        applySnapshot(snapshot, true);
         if (warning) {
           setErrorNotif(warning);
         }
@@ -445,7 +487,7 @@ export function App() {
       .catch((err: unknown) => {
         if (cancelled) return;
         if (mutationSeqRef.current === startSeq) {
-          applySnapshot(loadLocalFinanceSnapshot(activeUid));
+          applySnapshot(loadLocalFinanceSnapshot(activeUid), true);
         }
         setErrorNotif(
           err instanceof Error ? err.message : 'Gagal memuat data pencatatan dari server.',
@@ -453,7 +495,7 @@ export function App() {
       });
 
     const unsubFinance = subscribeFinanceSnapshot(activeUid, (remote) => {
-      if (!cancelled) applySnapshot(remote);
+      if (!cancelled) applySnapshot(remote, false);
     });
 
     return () => {
@@ -469,18 +511,24 @@ export function App() {
       budgets: typeof INITIAL_BUDGETS;
       goals: typeof INITIAL_GOALS;
       debts: DebtItem[];
+      recurring?: RecurringRule[];
     },
     apiOperation?: () => Promise<unknown>,
   ) {
     setIsSavingRecord(true);
     mutationSeqRef.current += 1;
+    const payload = {
+      ...next,
+      recurring: next.recurring ?? financeRef.current.recurring,
+    };
     try {
-      const saved = await persistFinanceSnapshot(user ? user.uid : null, next, apiOperation);
+      const saved = await persistFinanceSnapshot(user ? user.uid : null, payload, apiOperation);
       setWallets(saved.wallets);
       setTransactions(saved.transactions);
       setBudgets(saved.budgets);
       setGoals(saved.goals);
       setDebts(saved.debts);
+      setRecurring(Array.isArray(saved.recurring) ? saved.recurring : []);
       return saved;
     } finally {
       setIsSavingRecord(false);
@@ -2095,9 +2143,10 @@ export function App() {
                   )}
                 </div>
 
+                <div className="lg:col-span-5 flex flex-col gap-5">
                 <div
                   data-tour="budget-card"
-                  className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-4"
+                  className="rounded-3xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm space-y-4"
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-[#1E3A5F]">Anggaran Bulan Ini</h3>
@@ -2201,6 +2250,102 @@ export function App() {
                       );
                     })
                   )}
+                </div>
+
+                <RecurringSection
+                  rules={recurring}
+                  wallets={wallets}
+                  customCategories={customCategories}
+                  hideBalances={hideBalances}
+                  onError={(msg) => setErrorNotif(msg)}
+                  onSaveRule={async (rule, isEdit) => {
+                    const current = financeRef.current;
+                    const nextRules = isEdit
+                      ? current.recurring.map((r) => (r.id === rule.id ? rule : r))
+                      : [...current.recurring, rule];
+                    const todayIso = new Date().toISOString().slice(0, 10);
+                    if (rule.active && rule.nextRunDate <= todayIso) {
+                      const processed = processDueRecurringRules(
+                        { wallets: current.wallets, transactions: current.transactions, recurring: nextRules },
+                        todayIso,
+                      );
+                      await commitFinanceChange({
+                        ...current,
+                        wallets: processed.wallets,
+                        transactions: processed.transactions,
+                        recurring: processed.recurring,
+                      });
+                      setSaveNotif(
+                        processed.generatedCount > 0
+                          ? `Jadwal rutin disimpan & ${processed.generatedCount} transaksi langsung dicatat!`
+                          : 'Jadwal transaksi berulang disimpan!',
+                      );
+                    } else {
+                      await commitFinanceChange({ ...current, recurring: nextRules });
+                      setSaveNotif('Jadwal transaksi berulang disimpan!');
+                    }
+                  }}
+                  onToggleRuleActive={async (rule) => {
+                    const current = financeRef.current;
+                    const nextRules = current.recurring.map((r) =>
+                      r.id === rule.id ? { ...r, active: !r.active } : r,
+                    );
+                    await commitFinanceChange({ ...current, recurring: nextRules });
+                    setSaveNotif(rule.active ? 'Jadwal rutin dijeda.' : 'Jadwal rutin diaktifkan.');
+                  }}
+                  onRunRuleNow={async (rule) => {
+                    const current = financeRef.current;
+                    const todayIso = new Date().toISOString().slice(0, 10);
+                    const tx: Transaction = {
+                      id: 't-rec-now-' + Date.now(),
+                      title: rule.title,
+                      amount: rule.amount,
+                      type: rule.type,
+                      category: rule.category,
+                      walletId: current.wallets.some((w) => w.id === rule.walletId)
+                        ? rule.walletId
+                        : current.wallets[0]?.id || rule.walletId,
+                      date: todayIso,
+                      note: rule.note ? `${rule.note} (Rutin)` : 'Transaksi rutin',
+                    };
+                    const nextWallets = applyTransactionToWallets(current.wallets, tx, false);
+                    const nextRules = current.recurring.map((r) =>
+                      r.id === rule.id
+                        ? {
+                            ...r,
+                            lastRunDate: todayIso,
+                            nextRunDate:
+                              r.nextRunDate <= todayIso
+                                ? advanceRecurringDate(todayIso, r.frequency)
+                                : r.nextRunDate,
+                          }
+                        : r,
+                    );
+                    await commitFinanceChange({
+                      ...current,
+                      wallets: nextWallets,
+                      transactions: [tx, ...current.transactions],
+                      recurring: nextRules,
+                    });
+                    setSaveNotif(`"${rule.title}" berhasil dicatat!`);
+                  }}
+                  onDeleteRule={(rule) =>
+                    setConfirmAction({
+                      title: `Hapus jadwal rutin "${rule.title}"?`,
+                      description: 'Transaksi yang sudah tercatat sebelumnya tidak akan terhapus.',
+                      confirmLabel: 'Hapus',
+                      onConfirm: async () => {
+                        setConfirmAction(null);
+                        const current = financeRef.current;
+                        await commitFinanceChange({
+                          ...current,
+                          recurring: current.recurring.filter((r) => r.id !== rule.id),
+                        });
+                        setSaveNotif(`Jadwal "${rule.title}" dihapus.`);
+                      },
+                    })
+                  }
+                />
                 </div>
               </section>
             </>
@@ -2915,7 +3060,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.6</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.7</p>
                 </div>
               </div>
               <button

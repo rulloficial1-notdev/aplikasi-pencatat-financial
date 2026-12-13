@@ -1,4 +1,12 @@
-import type { Budget, DebtItem, Transaction, TransactionType, Wallet } from '../types/finance';
+import type {
+  Budget,
+  DebtItem,
+  RecurringFrequency,
+  RecurringRule,
+  Transaction,
+  TransactionType,
+  Wallet,
+} from '../types/finance';
 
 export function applyTransactionToWallets(
   wallets: Wallet[],
@@ -156,6 +164,7 @@ export function validateBackupPayload(raw: unknown): {
   budgets: Budget[];
   goals: Array<{ id: string; name: string; target: number; current: number }>;
   debts: DebtItem[];
+  recurring: RecurringRule[];
 } | null {
   if (!raw || typeof raw !== 'object') return null;
   const root = raw as Record<string, unknown>;
@@ -242,5 +251,142 @@ export function validateBackupPayload(raw: unknown): {
         }))
     : [];
 
-  return { wallets, transactions, budgets, goals, debts };
+  const recurring: RecurringRule[] = Array.isArray(data.recurring)
+    ? data.recurring
+        .filter((r): r is RecurringRule =>
+          Boolean(r && typeof r === 'object' && typeof (r as RecurringRule).title === 'string'),
+        )
+        .map((r) => ({
+          id: String(r.id || 'rec-' + Date.now()),
+          title: String(r.title),
+          amount: Math.max(1, Number(r.amount) || 1),
+          type: r.type === 'income' ? 'income' : 'expense',
+          category: String(r.category || 'Lainnya'),
+          walletId: String(r.walletId || wallets[0].id),
+          frequency:
+            r.frequency === 'daily' ||
+            r.frequency === 'weekly' ||
+            r.frequency === 'yearly'
+              ? r.frequency
+              : 'monthly',
+          nextRunDate: String(r.nextRunDate || new Date().toISOString().slice(0, 10)),
+          active: r.active !== false,
+          ...(r.note ? { note: String(r.note) } : {}),
+          ...(r.lastRunDate ? { lastRunDate: String(r.lastRunDate) } : {}),
+        }))
+    : [];
+
+  return { wallets, transactions, budgets, goals, debts, recurring };
+}
+
+export function advanceRecurringDate(isoDate: string, frequency: RecurringFrequency): string {
+  const parts = isoDate.split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return isoDate;
+  }
+  const [y, m, d] = parts;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const format = (dt: Date) =>
+    `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+
+  if (frequency === 'daily') {
+    const dt = new Date(Date.UTC(y, m - 1, d + 1));
+    return format(dt);
+  }
+  if (frequency === 'weekly') {
+    const dt = new Date(Date.UTC(y, m - 1, d + 7));
+    return format(dt);
+  }
+  if (frequency === 'yearly') {
+    const targetYear = y + 1;
+    const lastDay = new Date(Date.UTC(targetYear, m, 0)).getUTCDate();
+    return format(new Date(Date.UTC(targetYear, m - 1, Math.min(d, lastDay))));
+  }
+  // monthly: clamp day-of-month to end of target month (e.g., Jan 31 -> Feb 28/29)
+  const targetMonthIndex = m; // m is 1-based, so Date.UTC(y, m, 1) is next month
+  const temp = new Date(Date.UTC(y, targetMonthIndex, 1));
+  const ty = temp.getUTCFullYear();
+  const tm = temp.getUTCMonth();
+  const lastDay = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return format(new Date(Date.UTC(ty, tm, Math.min(d, lastDay))));
+}
+
+export function processDueRecurringRules(
+  state: {
+    wallets: Wallet[];
+    transactions: Transaction[];
+    recurring: RecurringRule[];
+  },
+  todayIso: string,
+): {
+  wallets: Wallet[];
+  transactions: Transaction[];
+  recurring: RecurringRule[];
+  generatedCount: number;
+} {
+  if (!todayIso || state.recurring.length === 0) {
+    return { ...state, generatedCount: 0 };
+  }
+
+  let nextWallets = state.wallets;
+  const generatedTxs: Transaction[] = [];
+  let generatedCount = 0;
+
+  const nextRules = state.recurring.map((rule) => {
+    if (!rule.active || !rule.nextRunDate || rule.nextRunDate > todayIso) {
+      return rule;
+    }
+
+    let cursorDate = rule.nextRunDate;
+    let lastRun = rule.lastRunDate;
+    let guard = 0;
+
+    while (cursorDate <= todayIso && guard < 12) {
+      const txId = `t-rec-${rule.id}-${cursorDate}`;
+      const alreadyExists =
+        state.transactions.some((t) => t.id === txId) ||
+        generatedTxs.some((t) => t.id === txId);
+      if (!alreadyExists) {
+        const tx: Transaction = {
+          id: txId,
+          title: rule.title,
+          amount: rule.amount,
+          type: rule.type,
+          category: rule.category,
+          walletId: nextWallets.some((w) => w.id === rule.walletId)
+            ? rule.walletId
+            : nextWallets[0]?.id || rule.walletId,
+          date: cursorDate,
+          note: rule.note ? `${rule.note} (Rutin)` : 'Transaksi rutin otomatis',
+        };
+        nextWallets = applyTransactionToWallets(nextWallets, tx, false);
+        generatedTxs.push(tx);
+        generatedCount += 1;
+      }
+      lastRun = cursorDate;
+      cursorDate = advanceRecurringDate(cursorDate, rule.frequency);
+      guard += 1;
+    }
+
+    return {
+      ...rule,
+      nextRunDate: cursorDate,
+      ...(lastRun ? { lastRunDate: lastRun } : {}),
+    };
+  });
+
+  if (generatedCount === 0) {
+    return { ...state, generatedCount: 0 };
+  }
+
+  const nextTransactions = [...generatedTxs.reverse(), ...state.transactions].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  );
+
+  return {
+    wallets: nextWallets,
+    transactions: nextTransactions,
+    recurring: nextRules,
+    generatedCount,
+  };
 }

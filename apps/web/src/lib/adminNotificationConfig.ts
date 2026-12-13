@@ -96,38 +96,38 @@ export function generateAudioVariationsFromBase(
 
   const pagi: AdminNotificationAudioItem = {
     id: `${idPrefix}-pagi`,
-    label: `${cleanLabel} - Pagi Ceria`,
+    label: `${cleanLabel} - Pagi`,
     fileName: base.fileName,
     mimeType: base.mimeType,
     dataUrl: base.dataUrl,
     sizeBytes: base.sizeBytes,
     uploadedAt: today,
-    playbackRate: 1.1,
-    presetTag: 'Pagi 1.1x',
+    playbackRate: 1.0,
+    presetTag: 'Pagi 1.0x',
   };
 
   const siang: AdminNotificationAudioItem = {
     id: `${idPrefix}-siang`,
-    label: `${cleanLabel} - Siang Cepat`,
+    label: `${cleanLabel} - Siang`,
     fileName: base.fileName,
     mimeType: base.mimeType,
     dataUrl: base.dataUrl,
     sizeBytes: base.sizeBytes,
     uploadedAt: today,
-    playbackRate: 1.2,
-    presetTag: 'Siang 1.2x',
+    playbackRate: 1.0,
+    presetTag: 'Siang 1.0x',
   };
 
   const sore: AdminNotificationAudioItem = {
     id: `${idPrefix}-sore`,
-    label: `${cleanLabel} - Sore Lembut`,
+    label: `${cleanLabel} - Sore`,
     fileName: base.fileName,
     mimeType: base.mimeType,
     dataUrl: base.dataUrl,
     sizeBytes: base.sizeBytes,
     uploadedAt: today,
-    playbackRate: 0.9,
-    presetTag: 'Sore 0.9x',
+    playbackRate: 1.0,
+    presetTag: 'Sore 1.0x',
   };
 
   return {

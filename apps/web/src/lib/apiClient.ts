@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { auth } from './firebase';
-import type { Budget, DebtItem, SavingsGoal, Transaction, Wallet } from '../types/finance';
+import type { Budget, DebtItem, RecurringRule, SavingsGoal, Transaction, Wallet } from '../types/finance';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
@@ -10,6 +10,7 @@ export interface RemoteFinanceState {
   budgets: Budget[];
   goals: SavingsGoal[];
   debts: DebtItem[];
+  recurring?: RecurringRule[];
   updatedAt: number;
 }
 

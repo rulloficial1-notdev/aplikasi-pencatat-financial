@@ -57,3 +57,19 @@ export interface CustomCategoriesConfig {
   expense: string[];
   income: string[];
 }
+
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface RecurringRule {
+  id: string;
+  title: string;
+  amount: number;
+  type: 'income' | 'expense';
+  category: string;
+  walletId: string;
+  frequency: RecurringFrequency;
+  nextRunDate: string; // YYYY-MM-DD
+  active: boolean;
+  note?: string;
+  lastRunDate?: string;
+}

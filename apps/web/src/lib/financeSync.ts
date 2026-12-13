@@ -8,7 +8,14 @@ import {
   INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
 } from '../data/initialData';
-import type { Budget, DebtItem, SavingsGoal, Transaction, Wallet } from '../types/finance';
+import type {
+  Budget,
+  DebtItem,
+  RecurringRule,
+  SavingsGoal,
+  Transaction,
+  Wallet,
+} from '../types/finance';
 
 export type UserFinanceSnapshot = RemoteFinanceState;
 
@@ -97,6 +104,7 @@ export function createEmptyFinanceSnapshot(): UserFinanceSnapshot {
     budgets: [...INITIAL_BUDGETS],
     goals: [...INITIAL_GOALS],
     debts: [...INITIAL_DEBTS],
+    recurring: [],
     updatedAt: 0,
   };
 }
@@ -109,7 +117,8 @@ export function hasMeaningfulFinanceData(state: UserFinanceSnapshot | null | und
     state.transactions.length > 0 ||
     state.budgets.length > 0 ||
     state.goals.length > 0 ||
-    state.debts.length > 0
+    state.debts.length > 0 ||
+    (Array.isArray(state.recurring) && state.recurring.length > 0)
   ) {
     return true;
   }
@@ -131,6 +140,7 @@ function normalizeSnapshot(raw: unknown): UserFinanceSnapshot {
     budgets: Array.isArray(obj.budgets) ? (obj.budgets as Budget[]) : [],
     goals: Array.isArray(obj.goals) ? (obj.goals as SavingsGoal[]) : [],
     debts: Array.isArray(obj.debts) ? (obj.debts as DebtItem[]) : [],
+    recurring: Array.isArray(obj.recurring) ? (obj.recurring as RecurringRule[]) : [],
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   };
 }

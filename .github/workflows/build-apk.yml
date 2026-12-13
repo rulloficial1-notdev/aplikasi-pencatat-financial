@@ -64,28 +64,25 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          cp /tmp/catatanku-built.apk catatanku-id-v2.0.6.apk
+          cp /tmp/catatanku-built.apk catatanku-id-v2.0.7.apk
           cp /tmp/catatanku-built.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.6
-          name: Catatanku ID v2.0.6
+          tag_name: v2.0.7
+          name: Catatanku ID v2.0.7
           body: |
-            Pembaruan Catatanku ID v2.0.6 [versionCode:8]
-            - Sinkronisasi real-time Mode Maintenance, QRIS, pengumuman, status akun, dan data keuangan antar perangkat (tanpa tertahan cache lama)
-            - Filter periode (Bulan Ini / Bulan Lalu / Semua / Pilih Bulan) & grafik tren arus kas 6 bulan di Laporan + Backup/Impor JSON
-            - Pencarian & filter transaksi (kategori, dompet, tipe, bulan), catatan tambahan transaksi, serta validasi anggaran khusus bulan berjalan
-            - Kelola penuh Dompet (edit/hapus), Anggaran (edit/hapus), Target Tabungan (edit/hapus & potong saldo dompet), Utang/Piutang (edit/hapus/cicil/jatuh tempo), kategori & pintasan Catat Cepat kustom
-            - Privasi & keamanan: sembunyikan nominal saldo dan Kunci PIN 4-6 digit
-            - Dukungan signed Release APK saat keystore GitHub Secrets dikonfigurasi
+            Pembaruan Catatanku ID v2.0.7 [versionCode:9]
+            - Fitur baru Transaksi Berulang / Rutin (Harian, Mingguan, Bulanan, Tahunan) otomatis mencatat tagihan & pemasukan sesuai jadwal, lengkap dengan Jeda, Catat 1x, Edit, dan Hapus
+            - Perbaikan suara notifikasi: mematikan TTS otomatis saat mode Suara Custom / Standar dipilih agar tidak membacakan teks secara acak, menyelaraskan teks bacaan TTS, dan menjaga kecepatan audio 1.0x
+            - Signed Release APK konsisten dengan Release Keystore permanen untuk update mulus
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.6.apk
+            catatanku-id-v2.0.7.apk
             catatan-id.apk
 
-      - name: Mark v2.0.6 as Latest Release
+      - name: Mark v2.0.7 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.6 --latest
+        run: gh release edit v2.0.7 --latest

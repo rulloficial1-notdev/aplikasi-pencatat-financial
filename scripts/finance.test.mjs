@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  advanceRecurringDate,
   applyPartialDebtPayment,
   applyTransactionToWallets,
   computeMonthlyBudgetSpend,
@@ -9,6 +10,7 @@ import {
   filterTransactionsByPeriod,
   getDebtRemainingAmount,
   maskMoneyDisplay,
+  processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
 } from '../apps/web/src/lib/financeMath.ts';
@@ -107,4 +109,46 @@ test('validateBackupPayload rejects malformed JSON and normalizes valid backup',
   assert.equal(valid.transactions.length, 1);
   assert.equal(maskMoneyDisplay('Rp 50.000', true), 'Rp ••••••');
   assert.equal(maskMoneyDisplay('Rp 50.000', false), 'Rp 50.000');
+});
+
+test('advanceRecurringDate handles daily, weekly, monthly clamping, and yearly', () => {
+  assert.equal(advanceRecurringDate('2026-12-13', 'daily'), '2026-12-14');
+  assert.equal(advanceRecurringDate('2026-12-13', 'weekly'), '2026-12-20');
+  assert.equal(advanceRecurringDate('2026-01-31', 'monthly'), '2026-02-28');
+  assert.equal(advanceRecurringDate('2024-02-29', 'yearly'), '2025-02-28');
+});
+
+test('processDueRecurringRules creates due transactions, updates wallets, and skips paused rules', () => {
+  const wallets = [{ id: 'bca', name: 'BCA', balance: 1000000, accent: 'sky' }];
+  const rules = [
+    {
+      id: 'r1',
+      title: 'WiFi Kos',
+      amount: 300000,
+      type: 'expense',
+      category: 'Keperluan',
+      walletId: 'bca',
+      frequency: 'monthly',
+      nextRunDate: '2026-12-01',
+      active: true,
+    },
+    {
+      id: 'r2',
+      title: 'Langganan Dijeda',
+      amount: 50000,
+      type: 'expense',
+      category: 'Game',
+      walletId: 'bca',
+      frequency: 'monthly',
+      nextRunDate: '2026-12-01',
+      active: false,
+    },
+  ];
+  const res = processDueRecurringRules({ wallets, transactions: [], recurring: rules }, '2026-12-13');
+  assert.equal(res.generatedCount, 1);
+  assert.equal(res.transactions.length, 1);
+  assert.equal(res.transactions[0].title, 'WiFi Kos');
+  assert.equal(res.wallets[0].balance, 700000);
+  assert.equal(res.recurring[0].nextRunDate, '2027-01-01');
+  assert.equal(res.recurring[1].nextRunDate, '2026-12-01');
 });
