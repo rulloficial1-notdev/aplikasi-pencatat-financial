@@ -189,6 +189,15 @@ export function loadLocalFinanceSnapshot(userId: string | null): UserFinanceSnap
   return createEmptyFinanceSnapshot();
 }
 
+export function estimateSnapshotBytes(state: Omit<UserFinanceSnapshot, 'updatedAt'> | UserFinanceSnapshot): number {
+  try {
+    const json = JSON.stringify(state);
+    return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(json).length : json.length;
+  } catch {
+    return 0;
+  }
+}
+
 export function saveLocalFinanceSnapshot(
   userId: string | null,
   state: UserFinanceSnapshot,
@@ -200,9 +209,10 @@ export function saveLocalFinanceSnapshot(
   }
 
   try {
-    // Keep legacy keys mirrored for backward compatibility with other components if any
+    // Keep legacy keys mirrored for backward compatibility without duplicating heavy base64 receipt images
+    const lightweightTx = state.transactions.map(({ receiptImage: _img, ...rest }) => rest);
     localStorage.setItem('catatku_wallets_v2', JSON.stringify(state.wallets));
-    localStorage.setItem('catatku_transactions_v2', JSON.stringify(state.transactions));
+    localStorage.setItem('catatku_transactions_v2', JSON.stringify(lightweightTx));
     localStorage.setItem('catatku_budgets_v3', JSON.stringify(state.budgets));
     localStorage.setItem('catatku_goals_v3', JSON.stringify(state.goals));
     localStorage.setItem('catatku_debts_v3', JSON.stringify(state.debts));

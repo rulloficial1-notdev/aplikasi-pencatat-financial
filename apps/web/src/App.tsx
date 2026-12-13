@@ -65,6 +65,7 @@ import { createWalletApi, updateWalletBalanceApi } from './lib/walletApi';
 import {
   applyTransactionToWallets,
   createEmptyFinanceSnapshot,
+  estimateSnapshotBytes,
   flushPendingFinanceWrite,
   hydrateFinanceSnapshot,
   loadLocalFinanceSnapshot,
@@ -1277,7 +1278,7 @@ export function App() {
         const img = new Image();
         img.onerror = () => reject(new Error('Format gambar tidak valid.'));
         img.onload = () => {
-          const maxSide = 720;
+          const maxSide = 540;
           const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -1288,7 +1289,7 @@ export function App() {
             return;
           }
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.65));
+          resolve(canvas.toDataURL('image/jpeg', 0.58));
         };
         img.src = String(reader.result || '');
       };
@@ -1343,6 +1344,20 @@ export function App() {
       ...(txNote.trim() ? { note: txNote.trim() } : {}),
       ...(txReceiptImage ? { receiptImage: txReceiptImage } : {}),
     };
+
+    if (txReceiptImage) {
+      const candidateSize =
+        estimateSnapshotBytes(financeRef.current) +
+        (typeof TextEncoder !== 'undefined'
+          ? new TextEncoder().encode(txReceiptImage).length
+          : txReceiptImage.length);
+      if (candidateSize > 850_000) {
+        setErrorNotif(
+          'Kapasitas penyimpanan cloud hampir penuh (batas 1 MB Firestore). Hapus beberapa foto struk lama sebelum melampirkan foto baru.',
+        );
+        return;
+      }
+    }
 
     try {
       if (editingTxId) {
@@ -1866,22 +1881,22 @@ export function App() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 md:pl-60 pb-24 md:pb-10 pt-[calc(4rem+env(safe-area-inset-top))]">
+      <div className="flex-1 md:pl-60 pb-24 md:pb-10 pt-[calc(3.5rem+env(safe-area-inset-top))] sm:pt-[calc(4rem+env(safe-area-inset-top))]">
         <header
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
           className="fixed top-0 inset-x-0 md:left-60 z-30 bg-white/95 backdrop-blur-md border-b border-sky-100"
         >
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              className="flex items-center gap-2.5 md:hidden text-left"
+              className="flex items-center gap-2 md:hidden text-left min-w-0"
               title="Pengaturan Profil & Dompet"
             >
-              <div className="w-9 h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] flex items-center justify-center overflow-hidden p-0.5 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] flex items-center justify-center overflow-hidden p-0.5 shrink-0">
                 <CatAvatarSvg />
               </div>
-              <span className="font-extrabold text-[#1E3A5F] text-base tracking-tight">
+              <span className="font-extrabold text-[#1E3A5F] text-sm sm:text-base tracking-tight whitespace-nowrap truncate">
                 Catatanku <span className="text-[#F472B6]">ID</span>
               </span>
             </button>
@@ -1890,15 +1905,15 @@ export function App() {
               {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
             </div>
 
-            <div data-tour="header-actions" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div data-tour="header-actions" className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setDarkMode((prev) => !prev)}
                 title={darkMode ? 'Beralih ke Mode Pastel Terang' : 'Beralih ke Mode Gelap'}
                 aria-label="Ubah tema tampilan"
-                className="p-2 sm:p-2.5 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] transition active:scale-95"
+                className="p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] transition active:scale-95"
               >
-                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                {darkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
               </button>
               {systemControl.donationEnabled && systemControl.donationQrisImage && (
                 <button
@@ -1909,10 +1924,10 @@ export function App() {
                   }}
                   title={systemControl.donationTitle || 'Traktir Es Matcha Developer'}
                   aria-label="Traktir Es Matcha Developer"
-                  className="relative p-2 sm:p-2.5 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#DB2777] transition active:scale-95"
+                  className="relative p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#DB2777] transition active:scale-95"
                 >
-                  <Coffee className="w-5 h-5" />
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+                  <Coffee className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <span className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-amber-400" />
                 </button>
               )}
               <button
@@ -1920,25 +1935,25 @@ export function App() {
                 onClick={startInteractiveTour}
                 title="Panduan Cara Pakai"
                 aria-label="Panduan Cara Pakai"
-                className="p-2 sm:p-2.5 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 transition active:scale-95"
+                className="p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 transition active:scale-95"
               >
-                <HelpCircle className="w-5 h-5" />
+                <HelpCircle className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
               <button
                 type="button"
                 onClick={handleRequestPushNotification}
                 title="Kotak Notifikasi & Pengingat"
                 aria-label="Kotak Notifikasi & Pengingat"
-                className="relative p-2 sm:p-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition active:scale-95"
+                className="relative p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] transition active:scale-95"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
                 {unreadInboxCount > 0 ? (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F472B6] border-2 border-white text-white text-[9.5px] font-extrabold flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#F472B6] border-2 border-white text-white text-[9px] font-extrabold flex items-center justify-center">
                     {unreadInboxCount > 9 ? '9+' : unreadInboxCount}
                   </span>
                 ) : (
                   transactions.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400" />
+                    <span className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-pink-400" />
                   )
                 )}
               </button>
@@ -1947,9 +1962,9 @@ export function App() {
                 onClick={() => setProfileModalOpen(true)}
                 title="Akun & Pengaturan"
                 aria-label="Akun & Pengaturan"
-                className="p-2 sm:p-2.5 rounded-2xl bg-pink-50 hover:bg-pink-100 text-pink-600 transition active:scale-95"
+                className="p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl bg-pink-50 hover:bg-pink-100 text-pink-600 transition active:scale-95"
               >
-                <UserIcon className="w-5 h-5" />
+                <UserIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
           </div>
@@ -2086,25 +2101,25 @@ export function App() {
                         : 'Atur / Tambah Saldo Awal'}
                     </button>
 
-                    <div className="grid grid-cols-2 gap-3 mt-4">
-                      <div className="rounded-2xl bg-[#EBF5FF] p-3.5 border border-[#B8E0F6]">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 mt-4">
+                      <div className="rounded-2xl bg-[#EBF5FF] p-3 sm:p-3.5 border border-[#B8E0F6] min-w-0">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0369A1]">
                           <span className="w-2 h-2 rounded-full bg-sky-400" />
                           Pemasukan
                           <TrendingUp className="w-3.5 h-3.5 ml-auto" />
                         </div>
-                        <p className="text-sm sm:text-lg font-bold text-emerald-600 mt-1 tabular-nums whitespace-nowrap">
+                        <p className="text-sm sm:text-lg font-bold text-emerald-600 mt-1 tabular-nums break-words">
                           {hideBalances ? 'Rp ••••••' : `+${formatRupiah(totalIncome)}`}
                         </p>
                       </div>
 
-                      <div className="rounded-2xl bg-[#FFF0F6] p-3.5 border border-[#FFB7D5]">
+                      <div className="rounded-2xl bg-[#FFF0F6] p-3 sm:p-3.5 border border-[#FFB7D5] min-w-0">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#BE185D]">
                           <span className="w-2 h-2 rounded-full bg-pink-400" />
                           Pengeluaran
                           <TrendingDown className="w-3.5 h-3.5 ml-auto" />
                         </div>
-                        <p className="text-sm sm:text-lg font-bold text-rose-600 mt-1 tabular-nums whitespace-nowrap">
+                        <p className="text-sm sm:text-lg font-bold text-rose-600 mt-1 tabular-nums break-words">
                           {hideBalances ? 'Rp ••••••' : `-${formatRupiah(totalExpense)}`}
                         </p>
                       </div>
@@ -2928,25 +2943,25 @@ export function App() {
       {/* Mobile Bottom Nav */}
       <nav
         style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
-        className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t-2 border-[#B8E0F6] rounded-t-3xl px-3 pt-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(184,224,246,0.35)]"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t-2 border-[#B8E0F6] rounded-t-3xl px-1.5 sm:px-3 pt-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(184,224,246,0.35)]"
       >
         <button
           onClick={() => switchTab('home')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] transition ${
+          className={`flex flex-col items-center gap-0.5 px-2 sm:px-3 py-1 rounded-2xl text-[10.5px] sm:text-[11px] min-w-0 transition ${
             tab === 'home' ? 'bg-[#EBF5FF] text-[#1E3A5F] font-bold' : 'text-slate-400'
           }`}
         >
           <Home className="w-5 h-5" />
-          <span>Beranda</span>
+          <span className="truncate">Beranda</span>
         </button>
         <button
           onClick={() => switchTab('reports')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] transition ${
+          className={`flex flex-col items-center gap-0.5 px-2 sm:px-3 py-1 rounded-2xl text-[10.5px] sm:text-[11px] min-w-0 transition ${
             tab === 'reports' ? 'bg-[#EBF5FF] text-[#1E3A5F] font-bold' : 'text-slate-400'
           }`}
         >
           <PieChart className="w-5 h-5" />
-          <span>Laporan</span>
+          <span className="truncate">Laporan</span>
         </button>
 
         {/* Kawaii Center + Button with Peeking Cat Ears */}
@@ -2963,6 +2978,7 @@ export function App() {
               setEditingTxId(null);
               setTxTitle('');
               setTxAmount('');
+              setTxReceiptImage('');
               setModalOpen(true);
             }}
             aria-label="Catat Transaksi"
@@ -2974,21 +2990,21 @@ export function App() {
 
         <button
           onClick={() => switchTab('wallets')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] transition ${
+          className={`flex flex-col items-center gap-0.5 px-2 sm:px-3 py-1 rounded-2xl text-[10.5px] sm:text-[11px] min-w-0 transition ${
             tab === 'wallets' ? 'bg-[#EBF5FF] text-[#1E3A5F] font-bold' : 'text-slate-400'
           }`}
         >
           <WalletIcon className="w-5 h-5" />
-          <span>Dompet</span>
+          <span className="truncate">Dompet</span>
         </button>
         <button
           onClick={() => switchTab('goals')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] transition ${
+          className={`flex flex-col items-center gap-0.5 px-2 sm:px-3 py-1 rounded-2xl text-[10.5px] sm:text-[11px] min-w-0 transition ${
             tab === 'goals' ? 'bg-[#EBF5FF] text-[#1E3A5F] font-bold' : 'text-slate-400'
           }`}
         >
           <Target className="w-5 h-5" />
-          <span>Target</span>
+          <span className="truncate">Target</span>
         </button>
       </nav>
 
@@ -3480,7 +3496,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.12</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.13</p>
                 </div>
               </div>
               <button

@@ -64,26 +64,26 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          cp /tmp/catatanku-built.apk catatanku-id-v2.0.12.apk
+          cp /tmp/catatanku-built.apk catatanku-id-v2.0.13.apk
           cp /tmp/catatanku-built.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.12
-          name: Catatanku ID v2.0.12
+          tag_name: v2.0.13
+          name: Catatanku ID v2.0.13
           body: |
-            Pembaruan Catatanku ID v2.0.12 [versionCode:14]
-            - Buka Kunci Biometrik Android (Sidik Jari / Face Unlock) terintegrasi dengan Kunci PIN
-            - App Shortcuts Android (tekan lama ikon Catatanku ID di layar utama untuk Catat Keluar / Catat Masuk)
-            - Lampiran Foto Struk/Nota belanja pada transaksi & fitur Impor Transaksi dari CSV
-            - Mode Gelap (Dark Mode), sinkronisasi anti-konflik multi-device, & Service Worker Web PWA Offline (Network-First)
+            Pembaruan Catatanku ID v2.0.13 [versionCode:15]
+            - Sinkronisasi warna Mode Gelap (Dark Mode) menyeluruh dari Navbar, Bottom Bar, Sidebar, Kartu, Modal, hingga Tombol & Teks aksen
+            - Perbaikan responsivitas layar kecil (320px-360px) pada Navbar atas, saldo Dompet, & kartu ringkasan Laporan
+            - Kartu Panduan interaktif kini jauh lebih ringkas dan nyaman di HP dengan pratinjau visual opsional
+            - Penanganan edge case: penjaga batas 1 MB Firestore & kompresi foto struk, jeda 30 detik jika salah PIN 5x, & perbaikan impor transfer CSV
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.12.apk
+            catatanku-id-v2.0.13.apk
             catatan-id.apk
 
-      - name: Mark v2.0.12 as Latest Release
+      - name: Mark v2.0.13 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.12 --latest
+        run: gh release edit v2.0.13 --latest

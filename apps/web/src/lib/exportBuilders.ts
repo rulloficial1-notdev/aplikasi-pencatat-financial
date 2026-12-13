@@ -126,13 +126,17 @@ export function buildCsvBytes(transactions: Transaction[], wallets: Wallet[]): U
   const rows = transactions.map((t) => {
     const typeLabel =
       t.type === 'income' ? 'Pemasukan' : t.type === 'transfer' ? 'Transfer' : 'Pengeluaran';
-    const walletName = walletMap.get(t.walletId) || t.walletId;
+    const sourceName = walletMap.get(t.walletId) || t.walletId;
+    const walletCell =
+      t.type === 'transfer' && t.toWalletId
+        ? `${sourceName} -> ${walletMap.get(t.toWalletId) || t.toWalletId}`
+        : sourceName;
     return [
       escapeCsvCell(t.date),
       escapeCsvCell(t.title),
       escapeCsvCell(typeLabel),
       escapeCsvCell(t.category),
-      escapeCsvCell(walletName),
+      escapeCsvCell(walletCell),
       escapeCsvCell(t.amount),
     ].join(',');
   });
@@ -561,19 +565,29 @@ export function parseCsvTransactions(
     }
 
     const rawType = (cells[idxType] || '').toLowerCase();
-    const type: Transaction['type'] =
+    let type: Transaction['type'] =
       rawType.includes('masuk') || rawType.includes('income')
         ? 'income'
         : rawType.includes('transfer')
           ? 'transfer'
           : 'expense';
 
-    const rawWallet = (cells[idxWallet] || '').toLowerCase().trim();
-    const matchedWallet = wallets.find(
-      (w) => w.id.toLowerCase() === rawWallet || w.name.toLowerCase() === rawWallet,
-    );
+    const rawWalletCell = (cells[idxWallet] || '').trim();
+    const arrowParts = rawWalletCell.split(/\s*->\s*/);
+    const findWallet = (token: string) => {
+      const key = token.toLowerCase().trim();
+      return wallets.find((w) => w.id.toLowerCase() === key || w.name.toLowerCase() === key);
+    };
 
-    const category = (cells[idxCat] || '').trim() || (type === 'income' ? 'Lainnya' : 'Lainnya');
+    const matchedWallet = findWallet(arrowParts[0] || '');
+    const matchedTargetWallet = arrowParts.length > 1 ? findWallet(arrowParts[1] || '') : undefined;
+
+    if (type === 'transfer' && (!matchedTargetWallet || matchedTargetWallet.id === (matchedWallet?.id || fallbackWalletId))) {
+      // Cegah saldo terpotong satu sisi jika file CSV tidak menyertakan dompet tujuan yang valid
+      type = 'expense';
+    }
+
+    const category = (cells[idxCat] || '').trim() || 'Lainnya';
     const title = (cells[idxTitle] || '').trim() || category;
 
     transactions.push({
@@ -583,6 +597,7 @@ export function parseCsvTransactions(
       type,
       category,
       walletId: matchedWallet?.id || fallbackWalletId || wallets[0]?.id || 'tunai',
+      ...(type === 'transfer' && matchedTargetWallet ? { toWalletId: matchedTargetWallet.id } : {}),
       date: normalizeImportedDate(cells[idxDate] || ''),
       note: 'Diimpor dari CSV',
     });

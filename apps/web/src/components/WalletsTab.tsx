@@ -90,7 +90,7 @@ export function WalletsTab({
                   )}
                 </div>
               </div>
-              <p className="text-xl font-extrabold text-[#1E3A5F] mt-3 tabular-nums whitespace-nowrap">
+              <p className="text-base sm:text-xl font-extrabold text-[#1E3A5F] mt-3 tabular-nums break-words">
                 {maskMoneyDisplay(formatRupiah(w.balance), hideBalances)}
               </p>
               <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-white/70">

@@ -506,16 +506,17 @@ export function TutorialModal({
   const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [showVisualPreview, setShowVisualPreview] = useState(false);
 
   const current = TOUR_STEPS[stepIndex];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
 
   // Tambahkan ruang scroll sementara di bawah halaman selama tur aktif
-  // agar elemen bagian bawah (seperti Transaksi Terbaru & Anggaran) selalu bisa naik ke atas layar
+  // agar elemen bagian bawah selalu bisa naik ke atas layar
   useEffect(() => {
     const prevPadding = document.body.style.paddingBottom;
-    document.body.style.paddingBottom = '55vh';
+    document.body.style.paddingBottom = '36vh';
     return () => {
       document.body.style.paddingBottom = prevPadding;
     };
@@ -724,10 +725,10 @@ export function TutorialModal({
         </div>
       )}
 
-      {/* Guided Tour Popup Card: selalu di bawah navbar atas & tampil full tanpa scroll */}
+      {/* Guided Tour Popup Card: ringkas, tidak terlalu besar di HP */}
       <div
-        className={`fixed inset-x-0 z-[60] flex justify-center px-3 sm:px-4 pointer-events-none transition-all duration-300 ${
-          placeCardAtTop ? 'top-[72px] sm:top-[76px]' : 'bottom-3 sm:bottom-5'
+        className={`fixed inset-x-0 z-[60] flex justify-center px-2.5 sm:px-4 pointer-events-none transition-all duration-300 ${
+          placeCardAtTop ? 'top-[64px] sm:top-[74px]' : 'bottom-2.5 sm:bottom-4'
         }`}
       >
         <div
@@ -739,12 +740,12 @@ export function TutorialModal({
             if (diff < -36 && !isFirst) setStepIndex((s) => s - 1);
             setTouchStartX(null);
           }}
-          className="pointer-events-auto relative bg-white w-full max-w-md max-h-[calc(100vh-88px)] flex flex-col overflow-hidden rounded-3xl p-3 sm:p-4 border-2 border-[#1E3A5F] shadow-2xl animate-[fadeInUp_0.25s_ease-out] select-none"
+          className="pointer-events-auto relative bg-white w-full max-w-sm max-h-[44vh] sm:max-h-[360px] flex flex-col overflow-hidden rounded-2xl p-2.5 sm:p-3.5 border-2 border-[#1E3A5F] shadow-xl animate-[fadeInUp_0.25s_ease-out] select-none"
         >
           {/* Sticky Top Bar */}
-          <div className="shrink-0 space-y-2 pb-2.5 mb-2.5 border-b border-sky-100">
+          <div className="shrink-0 space-y-1.5 pb-2 mb-2 border-b border-sky-100">
             {autoPlay && (
-              <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
+              <div className="w-full h-1 rounded-full bg-sky-100 overflow-hidden">
                 <div
                   className="h-full bg-pink-400 rounded-full transition-all duration-700 ease-linear"
                   style={{ width: `${Math.min(100, autoProgressPct)}%` }}
@@ -752,39 +753,39 @@ export function TutorialModal({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="inline-flex items-center h-7 px-2.5 rounded-full text-[11px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] shrink-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="inline-flex items-center h-6 px-2 rounded-full text-[10px] font-extrabold text-[#1E3A5F] bg-[#EBF5FF] border border-[#B8E0F6] shrink-0">
                   Panduan {stepIndex + 1}/{TOUR_STEPS.length}
                 </span>
                 {autoPlay && (
-                  <span className="inline-flex items-center h-7 px-2.5 rounded-full text-[10px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] whitespace-nowrap">
-                    Jeda {secondsLeft}d
+                  <span className="inline-flex items-center h-6 px-2 rounded-full text-[9.5px] font-bold text-[#9D174D] bg-[#FFF0F6] border border-[#FFB7D5] whitespace-nowrap">
+                    {secondsLeft}d
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setAutoPlay((v) => !v)}
-                  className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[10.5px] font-bold border transition ${
+                  className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[10px] font-bold border transition ${
                     autoPlay
                       ? 'bg-pink-400 text-white border-pink-400'
                       : 'bg-[#FFF0F6] text-[#1E3A5F] border-[#FFB7D5] hover:bg-pink-100'
                   }`}
                   title="Putar panduan otomatis dengan jeda baca"
                 >
-                  {autoPlay ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  {autoPlay ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
                   <span>{autoPlay ? 'Jeda' : 'Otomatis'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleClose}
                   aria-label="Tutup panduan"
-                  className="w-7 h-7 rounded-full bg-[#F4FAFF] hover:bg-sky-100 border border-[#B8E0F6] text-[#1E3A5F] flex items-center justify-center transition"
+                  className="w-6 h-6 rounded-full bg-[#F4FAFF] hover:bg-sky-100 border border-[#B8E0F6] text-[#1E3A5F] flex items-center justify-center transition"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
               </div>
             </div>
@@ -793,29 +794,36 @@ export function TutorialModal({
           {/* Scrollable Middle Body */}
           <div
             key={current.id}
-            className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-0.5 animate-[slideSwitch_0.25s_ease-out]"
+            className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 animate-[slideSwitch_0.25s_ease-out]"
           >
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0 overflow-hidden">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-[#EBF5FF] border-2 border-[#1E3A5F] p-0.5 shrink-0 overflow-hidden">
                   <CatAvatarSvg mood="happy" />
                 </div>
-                <h4 className="font-extrabold text-[#1E3A5F] text-sm leading-snug">
+                <h4 className="font-extrabold text-[#1E3A5F] text-xs sm:text-sm leading-snug">
                   {current.title}
                 </h4>
               </div>
-              <p className="text-[11.5px] text-slate-600 leading-relaxed">
+              <p className="text-[11px] text-slate-600 leading-snug">
                 {current.desc}
               </p>
             </div>
 
-            {/* Compact Interactive Mini-Screenshot Visual Preview */}
-            <StepScreenshotPreview stepId={current.id} />
+            <button
+              type="button"
+              onClick={() => setShowVisualPreview((v) => !v)}
+              className="text-[10px] font-bold text-[#0369A1] hover:underline"
+            >
+              {showVisualPreview ? 'Sembunyikan contoh visual' : 'Lihat contoh visual'}
+            </button>
+
+            {showVisualPreview && <StepScreenshotPreview stepId={current.id} />}
 
             {/* Kawaii Pastel "Sudah Mengerti" Checkbox Card — ditampilkan di langkah terakhir */}
             {isLast && (
-              <div className="pt-1 space-y-1.5">
-                <p className="text-[10.5px] font-bold text-[#0369A1] text-center">
+              <div className="pt-1 space-y-1">
+                <p className="text-[10px] font-bold text-[#0369A1] text-center">
                   Sudah paham semua caranya? Centang di bawah sebelum selesai ya:
                 </p>
                 <button
@@ -823,28 +831,28 @@ export function TutorialModal({
                   role="checkbox"
                   aria-checked={understood}
                   onClick={() => setUnderstood((prev) => !prev)}
-                  className={`w-full flex items-center gap-3 p-3 rounded-2xl border-2 text-left transition active:scale-[0.99] ${
+                  className={`w-full flex items-center gap-2.5 p-2.5 rounded-2xl border-2 text-left transition active:scale-[0.99] ${
                     understood
-                      ? 'bg-[#EBF5FF] border-[#1E3A5F] shadow-[0_3px_0_#1E3A5F]'
+                      ? 'bg-[#EBF5FF] border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F]'
                       : 'bg-[#FFF9E6] border-[#1E3A5F]/40 hover:border-[#1E3A5F] hover:bg-[#FFF0F6]/60'
                   }`}
                 >
                   <span
-                    className={`w-6 h-6 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                    className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
                       understood
                         ? 'bg-pink-400 border-[#1E3A5F] text-white shadow-[0_2px_0_#1E3A5F]'
                         : 'bg-white border-[#1E3A5F]/50 text-transparent'
                     }`}
                   >
-                    <Check className="w-4 h-4" strokeWidth={3} />
+                    <Check className="w-3.5 h-3.5" strokeWidth={3} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-[#1E3A5F] leading-snug">
+                    <p className="text-[11px] font-extrabold text-[#1E3A5F] leading-snug">
                       {understood
                         ? 'Sip! Saya sudah mengerti semuanya'
                         : 'Centang di sini jika sudah mengerti'}
                     </p>
-                    <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                    <p className="text-[9.5px] text-slate-500 mt-0.5 leading-snug">
                       {understood
                         ? 'Panduan tidak muncul otomatis lagi (bisa dibuka lewat ikon ? di atas).'
                         : 'Jika belum dicentang, panduan akan tetap muncul di awal saat buka aplikasi.'}
@@ -855,23 +863,13 @@ export function TutorialModal({
             )}
           </div>
 
-          {/* Sticky Bottom Footer (Dots & Action Buttons — NEVER clipped) */}
-          <div className="shrink-0 space-y-2 pt-2.5 mt-2 border-t border-sky-100">
-            <div className="flex items-center justify-center gap-1.5">
-              {TOUR_STEPS.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setStepIndex(idx);
-                    setSecondsLeft(AUTO_READ_SECONDS);
-                  }}
-                  aria-label={`Langkah ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === stepIndex ? 'w-5 bg-pink-400' : 'w-1.5 bg-slate-200 hover:bg-sky-200'
-                  }`}
-                />
-              ))}
+          {/* Sticky Bottom Footer */}
+          <div className="shrink-0 space-y-1.5 pt-2 mt-1.5 border-t border-sky-100">
+            <div className="w-full h-1 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-pink-400 rounded-full transition-all duration-200"
+                style={{ width: `${Math.round(((stepIndex + 1) / TOUR_STEPS.length) * 100)}%` }}
+              />
             </div>
 
             <div className="flex items-center gap-2">
@@ -879,16 +877,16 @@ export function TutorialModal({
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-2xl bg-sky-100 hover:bg-sky-200 text-[#1E3A5F] font-bold text-xs transition shrink-0"
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-[#1E3A5F] font-bold text-[11px] transition shrink-0"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-3.5 h-3.5" />
                   Kembali
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-xs transition shrink-0"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-[11px] transition shrink-0"
                 >
                   Nanti Dulu
                 </button>
@@ -897,16 +895,16 @@ export function TutorialModal({
               <button
                 type="button"
                 onClick={handleNext}
-                className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-4 rounded-2xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-xs transition border-b-2 border-pink-400 shadow-sm"
+                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-xl bg-pink-300 hover:bg-pink-400 active:scale-[0.99] text-white font-bold text-[11px] transition border-b-2 border-pink-400 shadow-sm"
               >
                 <span>
                   {isLast
                     ? understood
                       ? 'Selesai & Mulai Catat!'
-                      : 'Tutup (Ingatkan Lagi Nanti)'
+                      : 'Tutup (Ingatkan Lagi)'
                     : 'Lanjut'}
                 </span>
-                {!isLast && <ChevronRight className="w-4 h-4" />}
+                {!isLast && <ChevronRight className="w-3.5 h-3.5" />}
               </button>
             </div>
           </div>

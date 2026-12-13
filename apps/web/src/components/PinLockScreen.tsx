@@ -22,7 +22,25 @@ export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockS
   const [resetting, setResetting] = useState(false);
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
+  const [failCount, setFailCount] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
   const autoPromptedRef = useRef(false);
+
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) {
+      setCooldownLeft(0);
+      return;
+    }
+    const updateTick = () => {
+      const sec = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
+      setCooldownLeft(sec);
+      if (sec === 0) setFailCount(0);
+    };
+    updateTick();
+    const timer = window.setInterval(updateTick, 500);
+    return () => window.clearInterval(timer);
+  }, [lockedUntil]);
 
   const handleBiometricUnlock = useCallback(async () => {
     setBiometricBusy(true);
@@ -56,16 +74,24 @@ export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockS
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!pin.trim() || checking) return;
+    if (!pin.trim() || checking || cooldownLeft > 0) return;
     setChecking(true);
     setError(null);
     try {
       const ok = await verifyUserPin(userId, pin);
       if (ok) {
+        setFailCount(0);
         onUnlocked();
       } else {
-        setError('PIN salah. Coba cek lagi ya!');
+        const nextFails = failCount + 1;
+        setFailCount(nextFails);
         setPin('');
+        if (nextFails >= 5) {
+          setLockedUntil(Date.now() + 30_000);
+          setError('Terlalu banyak percobaan salah. Tunggu 30 detik atau gunakan Lupa PIN.');
+        } else {
+          setError(`PIN salah (${nextFails}/5). Coba cek lagi ya!`);
+        }
       }
     } finally {
       setChecking(false);
@@ -120,10 +146,14 @@ export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockS
 
         <button
           type="submit"
-          disabled={pin.length < 4 || checking}
+          disabled={pin.length < 4 || checking || cooldownLeft > 0}
           className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-extrabold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] transition disabled:opacity-50"
         >
-          {checking ? 'Memeriksa...' : 'Buka Catatanku'}
+          {cooldownLeft > 0
+            ? `Coba lagi dalam ${cooldownLeft}d`
+            : checking
+              ? 'Memeriksa...'
+              : 'Buka Catatanku'}
         </button>
 
         {biometricReady && (

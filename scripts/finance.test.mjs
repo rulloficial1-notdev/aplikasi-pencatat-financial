@@ -201,6 +201,17 @@ test('parseCsvTransactions parses Indonesian CSV rows and matches wallets', () =
   assert.equal(res.transactions[0].type, 'expense');
   assert.equal(res.transactions[1].date, '2026-12-13');
   assert.equal(res.transactions[1].type, 'income');
+
+  const transferCsv = [
+    'Tanggal,Judul,Tipe,Kategori,Dompet,Nominal (Rp)',
+    '2026-12-13,Topup GoPay,Transfer,Transfer,Bank BCA -> GoPay,150000',
+    '2026-12-13,Transfer Tanpa Tujuan,Transfer,Transfer,Bank BCA,50000',
+  ].join('\n');
+  const tRes = parseCsvTransactions(transferCsv, wallets, 'bca');
+  assert.equal(tRes.transactions[0].type, 'transfer');
+  assert.equal(tRes.transactions[0].walletId, 'bca');
+  assert.equal(tRes.transactions[0].toWalletId, 'gopay');
+  assert.equal(tRes.transactions[1].type, 'expense');
 });
 
 test('mergeFinanceSnapshots preserves offline edits across two devices and reconciles balances', () => {

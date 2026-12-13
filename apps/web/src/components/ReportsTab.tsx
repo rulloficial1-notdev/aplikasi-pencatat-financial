@@ -199,17 +199,17 @@ export function ReportsTab({
               <span>Pemasukan</span>
               <TrendingUp className="w-3.5 h-3.5" />
             </div>
-            <p className="text-lg sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+            <p className="text-base sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums break-words">
               {maskMoneyDisplay(formatRupiah(periodIncome), hideBalances)}
             </p>
           </div>
 
-          <div className="relative p-4 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] overflow-hidden">
+          <div className="relative p-3.5 sm:p-4 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] overflow-hidden min-w-0">
             <div className="flex items-center gap-1 text-xs font-semibold text-[#BE185D]">
               <span>Pengeluaran</span>
               <TrendingDown className="w-3.5 h-3.5" />
             </div>
-            <p className="text-lg sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
+            <p className="text-base sm:text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums break-words">
               {maskMoneyDisplay(formatRupiah(periodExpense), hideBalances)}
             </p>
           </div>

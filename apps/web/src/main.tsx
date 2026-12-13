@@ -5,6 +5,14 @@ import './index.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
+try {
+  if (localStorage.getItem('catatku_theme_v1') === 'dark') {
+    document.documentElement.classList.add('theme-dark');
+  }
+} catch {
+  // Ignore localStorage unavailability
+}
+
 if (
   typeof window !== 'undefined' &&
   'serviceWorker' in navigator &&

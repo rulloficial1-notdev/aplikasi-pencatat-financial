@@ -14,10 +14,10 @@ import {
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const FALLBACK_VERSION = '2.0.12';
-const FALLBACK_APK_NAME = 'catatanku-id-v2.0.12.apk';
+const FALLBACK_VERSION = '2.0.13';
+const FALLBACK_APK_NAME = 'catatanku-id-v2.0.13.apk';
 const FALLBACK_APK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.12/catatanku-id-v2.0.12.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.13/catatanku-id-v2.0.13.apk';
 
 function parseSemverScore(raw: string): number {
   const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
