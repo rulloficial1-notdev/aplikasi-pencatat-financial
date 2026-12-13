@@ -20,6 +20,7 @@ import java.util.Locale;
 @CapacitorPlugin(name = "CatatankuTts")
 public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitListener {
     public static final String CHANNEL_CUSTOM_AUDIO = "catatanku_custom_audio_v1";
+    public static final String CHANNEL_DING_SOUND = "catatanku_ding_sound_v1";
     public static final String CHANNEL_TTS_SILENT = "catatanku_tts_silent";
     public static final String CHANNEL_STANDARD_SOUND = "catatanku_standard_sound";
     public static final String CHANNEL_PUSH_SILENT = "catatanku_push_silent";
@@ -58,6 +59,20 @@ public class CatatankuTtsPlugin extends Plugin implements TextToSpeech.OnInitLis
         customAudioChannel.setSound(customSoundUri, customAudioAttrs);
         customAudioChannel.enableVibration(true);
         manager.createNotificationChannel(customAudioChannel);
+
+        // 0b. Ding notification channel (ding_notifikasi.mp3 in res/raw) for transactions & inbox/other notifications
+        NotificationChannel dingChannel = new NotificationChannel(
+            CHANNEL_DING_SOUND,
+            "Notifikasi Transaksi & Pesan",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        dingChannel.setDescription("Suara ding untuk notifikasi transaksi dan pesan masuk Catatanku ID");
+        Uri dingSoundUri = Uri.parse(
+            ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + context.getPackageName() + "/" + R.raw.ding_notifikasi
+        );
+        dingChannel.setSound(dingSoundUri, customAudioAttrs);
+        dingChannel.enableVibration(true);
+        manager.createNotificationChannel(dingChannel);
 
         // 1. Silent channel for TTS mode (no default Android "ting" sound)
         NotificationChannel ttsChannel = new NotificationChannel(

@@ -29,3 +29,15 @@ export function playCuteClickSound() {
     // Ignore audio errors if blocked by browser policy
   }
 }
+
+export function playDingSound(volume = 0.85): void {
+  try {
+    const audio = new Audio('/sounds/ding-notifikasi.mp3');
+    audio.volume = Math.max(0.1, Math.min(1.0, volume));
+    void audio.play().catch(() => {
+      // Ignore audio errors if blocked by browser autoplay policy
+    });
+  } catch {
+    // Ignore audio errors
+  }
+}

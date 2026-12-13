@@ -52,6 +52,7 @@ export const NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v3';
 const LEGACY_NOTIFICATION_PREFS_STORAGE_KEY = 'catatku_notif_prefs_v2';
 
 export const CHANNEL_CUSTOM_AUDIO = 'catatanku_custom_audio_v1';
+export const CHANNEL_DING_SOUND = 'catatanku_ding_sound_v1';
 export const CHANNEL_TTS_SILENT = 'catatanku_tts_silent';
 export const CHANNEL_STANDARD_SOUND = 'catatanku_standard_sound';
 export const CHANNEL_PUSH_SILENT = 'catatanku_push_silent';
@@ -291,12 +292,27 @@ export async function syncAdminNotificationConfig(): Promise<void> {
   }
 }
 
+export const BUNDLED_DING_SOUND_URL = '/sounds/ding-notifikasi.mp3';
+
 async function playConfiguredNotificationAudio(
   speechText: string,
   prefs: NotificationPreferences,
   slot: AdminTemplateSlot = 'broadcast',
   options?: { skipBundledNativeSound?: boolean },
 ): Promise<void> {
+  // Non-reminder notifications (broadcast / inbox / other alerts) use the crisp ding sound
+  if (slot === 'broadcast') {
+    if (options?.skipBundledNativeSound) {
+      return;
+    }
+    try {
+      await playAudioDataUrl(BUNDLED_DING_SOUND_URL, prefs.ttsVolume, 1.0);
+    } catch {
+      // Ignore audio errors
+    }
+    return;
+  }
+
   if (prefs.soundMode === 'custom_audio') {
     try {
       const adminCfg = loadAdminNotificationConfigLocal();
@@ -343,6 +359,19 @@ export async function ensureAndroidChannels(): Promise<void> {
       description: 'Notifikasi Catatanku ID dengan suara custom sound_notifikasi.mp3',
       importance: 4,
       sound: 'sound_notifikasi.mp3',
+      vibration: true,
+    });
+  } catch {
+    // Ignore if unsupported
+  }
+
+  try {
+    await LocalNotifications.createChannel({
+      id: CHANNEL_DING_SOUND,
+      name: 'Notifikasi Transaksi & Pesan',
+      description: 'Suara ding untuk notifikasi transaksi dan pesan masuk Catatanku ID',
+      importance: 4,
+      sound: 'ding_notifikasi.mp3',
       vibration: true,
     });
   } catch {
@@ -659,7 +688,7 @@ export async function sendTestNotification(
       // For custom_audio on native Android, the notification channel itself plays sound_notifikasi.mp3,
       // so we only trigger JS TTS when in TTS mode (avoids double audio playback).
       if (prefs.soundMode === 'tts' && prefs.ttsEnabled) {
-        await playConfiguredNotificationAudio(speechText, prefs, 'broadcast');
+        await playConfiguredNotificationAudio(speechText, prefs, 'pagi');
       }
       return true;
     }
@@ -681,7 +710,7 @@ export async function sendTestNotification(
     }
 
     if (shouldPlayForegroundAudio) {
-      await playConfiguredNotificationAudio(speechText, prefs, 'broadcast');
+      await playConfiguredNotificationAudio(speechText, prefs, 'pagi');
     }
 
     return shownWebNotif || shouldPlayForegroundAudio;
@@ -907,7 +936,8 @@ export async function triggerInboxDeviceNotification(title: string, body: string
             title: cleanTitle,
             body: cleanBody,
             largeBody: cleanBody,
-            channelId: CHANNEL_STANDARD_SOUND,
+            channelId: CHANNEL_DING_SOUND,
+            sound: 'ding_notifikasi.mp3',
             smallIcon: NOTIFICATION_SMALL_ICON,
             iconColor: NOTIFICATION_ICON_COLOR,
             schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
@@ -925,9 +955,11 @@ export async function triggerInboxDeviceNotification(title: string, body: string
       new Notification(cleanTitle, {
         body: cleanBody,
         icon: '/cat-mascot.png',
+        silent: true,
       });
     } catch {
       // Abaikan jika browser memblokir Notification constructor
     }
   }
+  await playAudioDataUrl(BUNDLED_DING_SOUND_URL, 0.9, 1.0);
 }

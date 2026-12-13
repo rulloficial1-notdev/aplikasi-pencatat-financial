@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { playDingSound } from '../lib/sound';
 import { CatAvatarSvg, CatCheckmarkSvg } from './PastelIllustrations';
 
 interface SuccessPopupProps {
@@ -27,6 +28,7 @@ export function SuccessPopup({ message, onUndo, onClose }: SuccessPopupProps) {
   useEffect(() => {
     setRemaining(duration);
     setClosing(false);
+    playDingSound();
   }, [message, duration]);
 
   useEffect(() => {
