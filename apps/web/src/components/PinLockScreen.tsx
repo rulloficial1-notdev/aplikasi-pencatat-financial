@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Lock } from 'lucide-react';
+import { KeyRound, Lock } from 'lucide-react';
 import { verifyUserPin } from '../lib/pinLock';
 import { CatAvatarSvg } from './PastelIllustrations';
 
 interface PinLockScreenProps {
   userId: string | null;
   onUnlocked: () => void;
+  onForgotPinReset?: () => Promise<void> | void;
 }
 
-export function PinLockScreen({ userId, onUnlocked }: PinLockScreenProps) {
+export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockScreenProps) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [confirmForgot, setConfirmForgot] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -28,6 +31,17 @@ export function PinLockScreen({ userId, onUnlocked }: PinLockScreenProps) {
       }
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function handleResetPin() {
+    if (!onForgotPinReset || resetting) return;
+    setResetting(true);
+    try {
+      await onForgotPinReset();
+    } finally {
+      setResetting(false);
+      setConfirmForgot(false);
     }
   }
 
@@ -73,6 +87,45 @@ export function PinLockScreen({ userId, onUnlocked }: PinLockScreenProps) {
         >
           {checking ? 'Memeriksa...' : 'Buka Catatanku'}
         </button>
+
+        {onForgotPinReset && !confirmForgot && (
+          <button
+            type="button"
+            onClick={() => setConfirmForgot(true)}
+            className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#0369A1] hover:underline pt-1"
+          >
+            <KeyRound className="w-3 h-3" />
+            Lupa PIN?
+          </button>
+        )}
+
+        {onForgotPinReset && confirmForgot && (
+          <div className="rounded-2xl bg-[#FFF9E6] border border-amber-300 p-3 text-left space-y-2">
+            <p className="text-[11px] font-bold text-[#1E3A5F]">Reset Kunci PIN?</p>
+            <p className="text-[10px] leading-relaxed text-slate-600">
+              {userId
+                ? 'PIN lokal akan dihapus dan sesi keluar otomatis agar kamu verifikasi ulang dengan login akun.'
+                : 'PIN mode tamu di perangkat ini akan dihapus dan kembali ke layar masuk.'}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmForgot(false)}
+                className="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-[10px] font-bold text-slate-600"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleResetPin()}
+                className="px-2.5 py-1 rounded-xl bg-rose-500 text-white text-[10px] font-extrabold disabled:opacity-50"
+              >
+                {resetting ? 'Mereset...' : 'Reset & Keluar'}
+              </button>
+            </div>
+          </div>
+        )}
       </form>
     </div>
   );

@@ -45,6 +45,7 @@ import {
   requestNotificationPermission,
   saveNotificationPreferences,
   scheduleDailyLocalNotifications,
+  scheduleFinancialEventAlarms,
   sendTestNotification,
   syncAdminNotificationConfig,
   triggerActivityDeviceNotification,
@@ -1071,6 +1072,32 @@ export function App() {
     void scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, false);
   }, [user, guestMode, financialSnapshot, notifPrefs]);
 
+  useEffect(() => {
+    if (!user && !guestMode) return;
+    void scheduleFinancialEventAlarms(debts, recurring, {
+      enabled: notifPrefs.activityNotificationsEnabled,
+    });
+  }, [user, guestMode, debts, recurring, notifPrefs.activityNotificationsEnabled]);
+
+  useEffect(() => {
+    if (!pinConfigured || (!user && !guestMode)) return;
+    let hiddenAt: number | null = null;
+    const AUTO_LOCK_MS = 45_000;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+      } else if (document.visibilityState === 'visible' && hiddenAt !== null) {
+        const elapsed = Date.now() - hiddenAt;
+        hiddenAt = null;
+        if (elapsed >= AUTO_LOCK_MS) {
+          setPinLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [pinConfigured, user, guestMode]);
+
   function notifyBudgetAlertIfCrossed(
     tx: Transaction,
     prevTransactions: Transaction[],
@@ -1291,10 +1318,15 @@ export function App() {
     }
   }
 
-  async function handleExportFile(format: ExportFormat, targetTransactions = transactions) {
-    const res = await exportTransactionsFile(targetTransactions, wallets, format);
+  async function handleExportFile(
+    format: ExportFormat,
+    targetTransactions = transactions,
+    periodLabel?: string,
+  ) {
+    const res = await exportTransactionsFile(targetTransactions, wallets, format, { periodLabel });
     if (res.ok) {
-      const label = format === 'xlsx' ? 'Excel (.xlsx)' : 'CSV (.csv)';
+      const label =
+        format === 'xlsx' ? 'Excel (.xlsx)' : format === 'pdf' ? 'PDF (.pdf)' : 'CSV (.csv)';
       const loc = res.displayPath || res.fileName;
       notifyActivityChange(
         `Laporan ${label} tersimpan di ${loc}`,
@@ -1612,6 +1644,16 @@ export function App() {
       <PinLockScreen
         userId={user?.uid ?? null}
         onUnlocked={() => setPinLocked(false)}
+        onForgotPinReset={async () => {
+          clearUserPin(user?.uid ?? null);
+          setPinConfigured(false);
+          setPinLocked(false);
+          if (user) {
+            await signOut(auth).catch(() => {});
+          } else {
+            setGuestMode(false);
+          }
+        }}
       />
     );
   }
@@ -2515,12 +2557,14 @@ export function App() {
               hideBalances={hideBalances}
               onRequestExport={(format, periodLabel, filteredTx) =>
                 setConfirmAction({
-                  title: `Ekspor data (${periodLabel}) ke ${format === 'xlsx' ? 'Excel (.xlsx)' : 'CSV'}?`,
+                  title: `Ekspor data (${periodLabel}) ke ${
+                    format === 'xlsx' ? 'Excel (.xlsx)' : format === 'pdf' ? 'PDF (.pdf)' : 'CSV'
+                  }?`,
                   description: `${filteredTx.length} catatan transaksi akan disimpan ke folder Download.`,
                   confirmLabel: 'Setujui',
                   onConfirm: async () => {
                     setConfirmAction(null);
-                    await handleExportFile(format, filteredTx);
+                    await handleExportFile(format, filteredTx, periodLabel);
                   },
                 })
               }
@@ -3263,7 +3307,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.10</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.11</p>
                 </div>
               </div>
               <button
@@ -3381,9 +3425,12 @@ export function App() {
                   Kunci PIN Aplikasi
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-amber-200 text-amber-900">
-                  {pinConfigured ? 'Aktif' : 'Nonaktif'}
+                  {pinConfigured ? 'Aktif (Auto-Lock)' : 'Nonaktif'}
                 </span>
               </div>
+              <p className="text-[10px] text-amber-900/75 leading-relaxed">
+                Otomatis mengunci kembali setelah 45 detik di latar belakang &amp; tersedia tombol Lupa PIN.
+              </p>
               <div className="flex items-center gap-2">
                 <input
                   type="password"

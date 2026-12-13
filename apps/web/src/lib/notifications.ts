@@ -12,6 +12,8 @@ import {
   renderNotificationTemplate,
   type AdminTemplateSlot,
 } from './adminNotificationConfig';
+import { getDebtRemainingAmount } from './financeMath';
+import type { DebtItem, RecurringRule } from '../types/finance';
 
 export type NotificationSoundMode = 'custom_audio' | 'tts' | 'standard';
 export type ReminderPeriod = 'pagi' | 'siang' | 'sore' | 'tes';
@@ -95,6 +97,14 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   greetingTemplate: 'Halo {nama}, ini ringkasan keuangan {waktu} kamu.',
 };
 
+export interface AndroidNotificationDiagnostics {
+  native: boolean;
+  sdkInt: number;
+  notificationsEnabled: boolean;
+  canScheduleExactAlarms: boolean;
+  ignoringBatteryOptimizations: boolean;
+}
+
 interface CatatankuTtsPluginInterface {
   speak(options: {
     text: string;
@@ -104,6 +114,14 @@ interface CatatankuTtsPluginInterface {
   }): Promise<{ spoken: boolean }>;
   stop(): Promise<{ stopped: boolean }>;
   ensureNotificationChannels(): Promise<{ ok: boolean }>;
+  getNotificationDiagnostics(): Promise<{
+    sdkInt: number;
+    notificationsEnabled: boolean;
+    canScheduleExactAlarms: boolean;
+    ignoringBatteryOptimizations: boolean;
+  }>;
+  openExactAlarmSettings(): Promise<{ opened: boolean }>;
+  openBatteryOptimizationSettings(): Promise<{ opened: boolean }>;
 }
 
 const CatatankuTts = registerPlugin<CatatankuTtsPluginInterface>('CatatankuTts');
@@ -1041,4 +1059,221 @@ export async function triggerInboxDeviceNotification(title: string, body: string
       playWebFallbackAudio: true,
     },
   );
+}
+
+const EVENT_ALARM_IDS_STORAGE_KEY = 'catatku_scheduled_event_alarm_ids_v1';
+const DEBT_ALARM_ID_BASE = 7000;
+const RECURRING_ALARM_ID_BASE = 7500;
+
+function parseLocalDateAtTime(dateIso: string, hour: number, minute: number, dayOffset = 0): Date | null {
+  const match = dateIso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!year || !month || !day) return null;
+  const dt = new Date(year, month - 1, day + dayOffset, hour, minute, 0, 0);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt;
+}
+
+function loadPreviouslyScheduledEventIds(): number[] {
+  try {
+    const raw = localStorage.getItem(EVENT_ALARM_IDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is number => typeof id === 'number' && Number.isInteger(id));
+  } catch {
+    return [];
+  }
+}
+
+function saveScheduledEventIds(ids: number[]): void {
+  try {
+    localStorage.setItem(EVENT_ALARM_IDS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore
+  }
+}
+
+export async function scheduleFinancialEventAlarms(
+  debts: DebtItem[],
+  recurring: RecurringRule[],
+  options?: { enabled?: boolean },
+): Promise<number> {
+  if (!isNativeCapacitor()) return 0;
+
+  try {
+    const prevIds = loadPreviouslyScheduledEventIds();
+    const fallbackRangeIds: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      fallbackRangeIds.push(DEBT_ALARM_ID_BASE + i, RECURRING_ALARM_ID_BASE + i);
+    }
+    const cancelSet = Array.from(new Set([...prevIds, ...fallbackRangeIds]));
+    await LocalNotifications.cancel({
+      notifications: cancelSet.map((id) => ({ id })),
+    }).catch(() => {});
+
+    if (options?.enabled === false) {
+      saveScheduledEventIds([]);
+      return 0;
+    }
+
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      saveScheduledEventIds([]);
+      return 0;
+    }
+
+    await ensureAndroidChannels();
+
+    const nowMs = Date.now();
+    const minTriggerMs = nowMs + 60_000;
+    const maxHorizonMs = nowMs + 45 * 24 * 60 * 60 * 1000;
+
+    interface CandidateAlarm {
+      kind: 'debt' | 'recurring';
+      at: Date;
+      title: string;
+      body: string;
+      summaryText: string;
+    }
+
+    const candidates: CandidateAlarm[] = [];
+
+    for (const debt of debts) {
+      if (debt.paid) continue;
+      const rem = getDebtRemainingAmount(debt);
+      if (rem <= 0) continue;
+      const kindLabel = debt.kind === 'debt' ? 'Utang' : 'Piutang';
+
+      const hMinusOne = parseLocalDateAtTime(debt.dueDate, 9, 0, -1);
+      if (hMinusOne && hMinusOne.getTime() > minTriggerMs && hMinusOne.getTime() <= maxHorizonMs) {
+        candidates.push({
+          kind: 'debt',
+          at: hMinusOne,
+          title: `Besok Jatuh Tempo ${kindLabel}`,
+          body: `${debt.person} • Sisa ${formatRupiahCompact(rem)} jatuh tempo besok (${debt.dueDate}).`,
+          summaryText: 'Pengingat Utang/Piutang',
+        });
+      }
+
+      const dueDay = parseLocalDateAtTime(debt.dueDate, 8, 0, 0);
+      if (dueDay && dueDay.getTime() > minTriggerMs && dueDay.getTime() <= maxHorizonMs) {
+        candidates.push({
+          kind: 'debt',
+          at: dueDay,
+          title: `Hari Ini Jatuh Tempo ${kindLabel}`,
+          body: `${debt.person} • Sisa ${formatRupiahCompact(rem)} jatuh tempo hari ini!`,
+          summaryText: 'Jatuh Tempo Hari Ini',
+        });
+      }
+    }
+
+    for (const rule of recurring) {
+      if (!rule.active) continue;
+      const runAt = parseLocalDateAtTime(rule.nextRunDate, 8, 5, 0);
+      if (runAt && runAt.getTime() > minTriggerMs && runAt.getTime() <= maxHorizonMs) {
+        const typeLabel = rule.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+        candidates.push({
+          kind: 'recurring',
+          at: runAt,
+          title: `Jadwal Transaksi Rutin: ${rule.title}`,
+          body: `${typeLabel} ${formatRupiahCompact(rule.amount)} (${rule.category}) terjadwal hari ini.`,
+          summaryText: 'Transaksi Rutin Catatanku ID',
+        });
+      }
+    }
+
+    candidates.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+    let debtSeq = 0;
+    let recSeq = 0;
+    const notificationsToSchedule: LocalNotificationSchema[] = [];
+    const scheduledIds: number[] = [];
+
+    for (const item of candidates) {
+      if (notificationsToSchedule.length >= 40) break;
+      const id =
+        item.kind === 'debt'
+          ? DEBT_ALARM_ID_BASE + debtSeq++
+          : RECURRING_ALARM_ID_BASE + recSeq++;
+      scheduledIds.push(id);
+      notificationsToSchedule.push({
+        id,
+        title: item.title,
+        body: item.body,
+        largeBody: item.body,
+        summaryText: item.summaryText,
+        channelId: CHANNEL_DING_SOUND,
+        sound: 'ding_notifikasi.mp3',
+        smallIcon: NOTIFICATION_SMALL_ICON,
+        iconColor: NOTIFICATION_ICON_COLOR,
+        schedule: {
+          at: item.at,
+          allowWhileIdle: true,
+        },
+      });
+    }
+
+    if (notificationsToSchedule.length > 0) {
+      await LocalNotifications.schedule({ notifications: notificationsToSchedule });
+    }
+    saveScheduledEventIds(scheduledIds);
+    return scheduledIds.length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function getAndroidNotificationDiagnostics(): Promise<AndroidNotificationDiagnostics> {
+  if (!isNativeCapacitor()) {
+    return {
+      native: false,
+      sdkInt: 0,
+      notificationsEnabled:
+        typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted',
+      canScheduleExactAlarms: true,
+      ignoringBatteryOptimizations: true,
+    };
+  }
+  try {
+    const res = await CatatankuTts.getNotificationDiagnostics();
+    return {
+      native: true,
+      sdkInt: typeof res?.sdkInt === 'number' ? res.sdkInt : 33,
+      notificationsEnabled: Boolean(res?.notificationsEnabled),
+      canScheduleExactAlarms: res?.canScheduleExactAlarms !== false,
+      ignoringBatteryOptimizations: res?.ignoringBatteryOptimizations !== false,
+    };
+  } catch {
+    return {
+      native: true,
+      sdkInt: 0,
+      notificationsEnabled: true,
+      canScheduleExactAlarms: true,
+      ignoringBatteryOptimizations: true,
+    };
+  }
+}
+
+export async function openAndroidExactAlarmSettings(): Promise<boolean> {
+  if (!isNativeCapacitor()) return false;
+  try {
+    const res = await CatatankuTts.openExactAlarmSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function openAndroidBatterySettings(): Promise<boolean> {
+  if (!isNativeCapacitor()) return false;
+  try {
+    const res = await CatatankuTts.openBatteryOptimizationSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
 }

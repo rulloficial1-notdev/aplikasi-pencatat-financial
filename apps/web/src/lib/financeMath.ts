@@ -57,6 +57,27 @@ export function filterTransactionsByPeriod(
   return transactions.filter((t) => getMonthKey(t.date) === monthKey);
 }
 
+export function filterTransactionsByDateRange(
+  transactions: Transaction[],
+  startDate?: string,
+  endDate?: string,
+): Transaction[] {
+  const cleanStart = (startDate || '').trim().slice(0, 10);
+  const cleanEnd = (endDate || '').trim().slice(0, 10);
+  if (!cleanStart && !cleanEnd) return transactions;
+  const [minDate, maxDate] =
+    cleanStart && cleanEnd && cleanStart > cleanEnd
+      ? [cleanEnd, cleanStart]
+      : [cleanStart, cleanEnd];
+  return transactions.filter((tx) => {
+    const day = (tx.date || '').slice(0, 10);
+    if (!day) return false;
+    if (minDate && day < minDate) return false;
+    if (maxDate && day > maxDate) return false;
+    return true;
+  });
+}
+
 export function computeMonthlyBudgetSpend(
   transactions: Transaction[],
   category: string,

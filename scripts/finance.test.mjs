@@ -7,6 +7,7 @@ import {
   computeMonthlyBudgetSpend,
   computeMonthlyCashflowSeries,
   filterTransactions,
+  filterTransactionsByDateRange,
   filterTransactionsByPeriod,
   getDebtRemainingAmount,
   maskMoneyDisplay,
@@ -14,6 +15,7 @@ import {
   validateBackupPayload,
   validateBudgetUsage,
 } from '../apps/web/src/lib/financeMath.ts';
+import { buildPdfBytes } from '../apps/web/src/lib/exportBuilders.ts';
 
 test('computeMonthlyBudgetSpend only counts expenses in the target month', () => {
   const txs = [
@@ -151,4 +153,30 @@ test('processDueRecurringRules creates due transactions, updates wallets, and sk
   assert.equal(res.wallets[0].balance, 700000);
   assert.equal(res.recurring[0].nextRunDate, '2027-01-01');
   assert.equal(res.recurring[1].nextRunDate, '2026-12-01');
+});
+
+test('filterTransactionsByDateRange handles normal and swapped date bounds', () => {
+  const txs = [
+    { id: '1', title: 'A', amount: 10000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-11-24' },
+    { id: '2', title: 'B', amount: 20000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-11-25' },
+    { id: '3', title: 'C', amount: 30000, type: 'income', category: 'Gaji', walletId: 'w1', date: '2026-12-10' },
+    { id: '4', title: 'D', amount: 40000, type: 'expense', category: 'Jajan', walletId: 'w1', date: '2026-12-25' },
+  ];
+  assert.equal(filterTransactionsByDateRange(txs, '2026-11-25', '2026-12-10').length, 2);
+  assert.equal(filterTransactionsByDateRange(txs, '2026-12-10', '2026-11-25').length, 2);
+});
+
+test('buildPdfBytes generates a valid PDF 1.4 document with summary and rows', () => {
+  const wallets = [{ id: 'w1', name: 'BCA', balance: 500000, accent: 'sky' }];
+  const txs = [
+    { id: '1', title: 'Gaji Bulanan', amount: 5000000, type: 'income', category: 'Gaji', walletId: 'w1', date: '2026-12-01' },
+    { id: '2', title: 'Kopi Matcha', amount: 35000, type: 'expense', category: 'Jajan', walletId: 'w1', date: '2026-12-13' },
+  ];
+  const bytes = buildPdfBytes(txs, wallets, { periodLabel: '2026-12-01 s/d 2026-12-13' });
+  const text = new TextDecoder('latin1').decode(bytes);
+  assert.ok(text.startsWith('%PDF-1.4\n'));
+  assert.ok(text.includes('xref\n'));
+  assert.ok(text.endsWith('%%EOF\n'));
+  assert.ok(text.includes('Catatanku ID - Laporan Keuangan'));
+  assert.ok(text.includes('Kopi Matcha'));
 });

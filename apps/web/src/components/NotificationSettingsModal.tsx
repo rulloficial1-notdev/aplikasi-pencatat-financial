@@ -19,8 +19,12 @@ import {
   EVENING_NOTIF_ID,
   MORNING_NOTIF_ID,
   buildNotificationContent,
+  getAndroidNotificationDiagnostics,
+  openAndroidBatterySettings,
+  openAndroidExactAlarmSettings,
   speakNotificationText,
   stopNotificationSpeech,
+  type AndroidNotificationDiagnostics,
   type FinancialSummarySnapshot,
   type NotificationPreferences,
 } from '../lib/notifications';
@@ -69,7 +73,22 @@ export function NotificationSettingsModal({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [androidDiag, setAndroidDiag] = useState<AndroidNotificationDiagnostics | null>(null);
   const preview = buildNotificationContent('pagi', snapshot, prefs);
+
+  const refreshDiagnostics = useCallback(async () => {
+    const diag = await getAndroidNotificationDiagnostics();
+    setAndroidDiag(diag);
+  }, []);
+
+  useEffect(() => {
+    void refreshDiagnostics();
+    const onFocus = () => {
+      void refreshDiagnostics();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshDiagnostics]);
 
   const loadInbox = useCallback(
     async (force = false) => {
@@ -614,9 +633,64 @@ export function NotificationSettingsModal({
             />
           </label>
           <p className="text-[10px] leading-relaxed text-[#1E3A5F]/80">
-            Kirim notifikasi ke bilah HP/browser bersuara <strong>ding</strong> setiap kali catat/ubah/hapus transaksi, transaksi berulang, peringatan anggaran 80%/over, target tabungan tercapai, utang jatuh tempo, &amp; ekspor.
+            Kirim notifikasi ke bilah HP/browser bersuara <strong>ding</strong> setiap kali catat/ubah/hapus transaksi, jadwal transaksi berulang, peringatan anggaran 80%/over, target tabungan tercapai, pengingat utang H-1 &amp; jatuh tempo, &amp; ekspor.
           </p>
         </div>
+
+        {androidDiag?.native && (
+          <div className="mt-3 rounded-2xl border-2 border-[#1E3A5F] bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold text-[#1E3A5F]">Diagnostik Alarm Android</p>
+              <button
+                type="button"
+                onClick={() => void refreshDiagnostics()}
+                className="text-[10px] font-bold text-[#0369A1] hover:underline"
+              >
+                Periksa ulang
+              </button>
+            </div>
+            <div className="space-y-1.5 text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 font-semibold">Izin Notifikasi HP</span>
+                <span
+                  className={`font-extrabold ${
+                    androidDiag.notificationsEnabled ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {androidDiag.notificationsEnabled ? 'Aktif' : 'Belum Aktif'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 font-semibold">Alarm Tepat Waktu (Exact Alarm)</span>
+                {androidDiag.canScheduleExactAlarms ? (
+                  <span className="font-extrabold text-emerald-700">Diizinkan</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void openAndroidExactAlarmSettings()}
+                    className="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-400 font-extrabold text-[#1E3A5F]"
+                  >
+                    Izinkan Alarm
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 font-semibold">Tanpa Pembatasan Baterai</span>
+                {androidDiag.ignoringBatteryOptimizations ? (
+                  <span className="font-extrabold text-emerald-700">Optimal</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void openAndroidBatterySettings()}
+                    className="px-2 py-0.5 rounded-lg bg-sky-50 border border-[#B8E0F6] font-extrabold text-[#0369A1]"
+                  >
+                    Atur Baterai
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Kustomisasi Isi Ringkasan & Format Sapaan */}
         <div className="mt-3 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFF0F6] p-3 space-y-2">

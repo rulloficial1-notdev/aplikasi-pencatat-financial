@@ -10,6 +10,7 @@ import {
 import { formatRupiah } from '../data/initialData';
 import {
   computeMonthlyCashflowSeries,
+  filterTransactionsByDateRange,
   filterTransactionsByPeriod,
   getCurrentMonthKey,
   getPreviousMonthKey,
@@ -27,7 +28,7 @@ interface ReportsTabProps {
   onImportBackupJson: (file: File) => Promise<void>;
 }
 
-type PeriodMode = 'this_month' | 'last_month' | 'all' | 'custom';
+type PeriodMode = 'this_month' | 'last_month' | 'all' | 'custom' | 'range';
 
 export function ReportsTab({
   transactions,
@@ -38,6 +39,8 @@ export function ReportsTab({
 }: ReportsTabProps) {
   const [periodMode, setPeriodMode] = useState<PeriodMode>('this_month');
   const [customMonth, setCustomMonth] = useState<string>(() => getCurrentMonthKey());
+  const [rangeStart, setRangeStart] = useState<string>(() => `${getCurrentMonthKey()}-01`);
+  const [rangeEnd, setRangeEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeMonthKey = useMemo(() => {
@@ -51,13 +54,16 @@ export function ReportsTab({
     if (periodMode === 'this_month') return 'Bulan Ini';
     if (periodMode === 'last_month') return 'Bulan Lalu';
     if (periodMode === 'all') return 'Semua Waktu';
+    if (periodMode === 'range') return `${rangeStart} s/d ${rangeEnd}`;
     return customMonth;
-  }, [periodMode, customMonth]);
+  }, [periodMode, customMonth, rangeStart, rangeEnd]);
 
-  const filteredTx = useMemo(
-    () => filterTransactionsByPeriod(transactions, activeMonthKey),
-    [transactions, activeMonthKey],
-  );
+  const filteredTx = useMemo(() => {
+    if (periodMode === 'range') {
+      return filterTransactionsByDateRange(transactions, rangeStart, rangeEnd);
+    }
+    return filterTransactionsByPeriod(transactions, activeMonthKey);
+  }, [transactions, periodMode, activeMonthKey, rangeStart, rangeEnd]);
 
   const periodIncome = useMemo(
     () => filteredTx.filter((t) => t.type === 'income').reduce((a, c) => a + c.amount, 0),
@@ -114,6 +120,14 @@ export function ReportsTab({
               <Download className="w-3.5 h-3.5" />
               Ekspor Excel
             </button>
+            <button
+              type="button"
+              onClick={() => onRequestExport('pdf', periodLabel, filteredTx)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] font-extrabold text-xs transition whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Ekspor PDF
+            </button>
           </div>
         </div>
 
@@ -125,6 +139,7 @@ export function ReportsTab({
               { id: 'last_month', label: 'Bulan Lalu' },
               { id: 'all', label: 'Semua Waktu' },
               { id: 'custom', label: 'Pilih Bulan' },
+              { id: 'range', label: 'Rentang Tanggal' },
             ] as Array<{ id: PeriodMode; label: string }>
           ).map((item) => (
             <button
@@ -150,6 +165,28 @@ export function ReportsTab({
                 className="bg-transparent text-xs font-bold text-[#1E3A5F] focus:outline-none"
               />
             </label>
+          )}
+          {periodMode === 'range' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-bold text-[#1E3A5F]">
+                <span>Dari</span>
+                <input
+                  type="date"
+                  value={rangeStart}
+                  onChange={(e) => setRangeStart(e.target.value)}
+                  className="bg-transparent text-[11px] font-bold text-[#1E3A5F] focus:outline-none"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[11px] font-bold text-[#1E3A5F]">
+                <span>Sampai</span>
+                <input
+                  type="date"
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                  className="bg-transparent text-[11px] font-bold text-[#1E3A5F] focus:outline-none"
+                />
+              </label>
+            </div>
           )}
         </div>
 

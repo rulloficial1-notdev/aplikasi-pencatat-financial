@@ -128,8 +128,8 @@ const TOUR_STEPS: TourStep[] = [
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
-    title: 'Laporan Periode, Tren 6 Bulan & Backup',
-    desc: 'Pilih periode (Bulan Ini, Bulan Lalu, Semua, atau Pilih Bulan), lihat grafik Tren 6 Bulan & Donat kategori, ekspor ke CSV/Excel, atau Backup & Impor data (.json).',
+    title: 'Laporan Periode, Rentang Tanggal & Ekspor PDF',
+    desc: 'Pilih Bulan Ini, Bulan Lalu, Semua, Pilih Bulan, atau Rentang Tanggal bebas (misal tanggal gajian), lihat grafik Tren 6 Bulan & Donat, ekspor ke CSV/Excel/PDF, atau Backup/Impor JSON.',
   },
   {
     id: 'goals',
@@ -156,8 +156,8 @@ const TOUR_STEPS: TourStep[] = [
     id: 'header-menu',
     tab: 'home',
     selector: '[data-tour="header-actions"]',
-    title: 'Pengingat, Kunci PIN & Akun Saya',
-    desc: 'Ikon "?" untuk panduan, Lonceng untuk Kotak Masuk & Pengingat harian (sound notifikasi khusus), dan Profil untuk Kunci PIN 4–6 digit, ubah nama dompet & Keluar Akun.',
+    title: 'Pengingat Alarm, Kunci PIN & Akun Saya',
+    desc: 'Ikon "?" untuk panduan, Lonceng untuk Kotak Masuk, pengingat harian, pengingat utang H-1/Hari-H & cek izin Alarm Android, serta Profil untuk Kunci PIN (auto-lock & Lupa PIN) dan Keluar Akun.',
   },
 ];
 
