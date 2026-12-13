@@ -5,6 +5,8 @@
  * - guessWalletId / buildSplitItems: utilitas bersama.
  */
 
+import type { TransactionType } from '../types/finance';
+
 export type ReceiptConfidence = 'high' | 'medium' | 'low';
 export type ReceiptSource = 'ai' | 'ocr';
 
@@ -18,6 +20,7 @@ export interface ReceiptItem {
 export interface ReceiptScanResult {
   source: ReceiptSource;
   isReceipt: boolean;
+  txType: TransactionType;
   merchant: string;
   date: string; // YYYY-MM-DD atau ''
   currency: string; // IDR, USD, ...
@@ -175,9 +178,14 @@ export function normalizeAiReceipt(
   let confidence: ReceiptConfidence = conf === 'high' || conf === 'medium' || conf === 'low' ? conf : 'medium';
   if (total <= 0 || totalInferred) confidence = 'low';
 
+  const rawTxType = cleanText(obj.txType, 20).toLowerCase();
+  const txType: TransactionType =
+    rawTxType === 'income' || rawTxType === 'transfer' ? rawTxType : 'expense';
+
   return {
     source: 'ai',
     isReceipt: obj.isReceipt !== false,
+    txType,
     merchant,
     date,
     currency,
@@ -296,11 +304,22 @@ export function parseReceiptText(
 
   const date = parseDateFromText(text, today);
   const paymentMethod = PAYMENT_PATTERNS.find((p) => p.re.test(text))?.label || '';
+  const isIncomeScreen =
+    /(dana masuk|uang masuk|transfer masuk|nominal diterima|saldo masuk|qris masuk|gaji|payroll)/i.test(
+      text,
+    );
+  const txType: TransactionType = isIncomeScreen ? 'income' : 'expense';
   // Nama toko lebih kuat sebagai penanda jenis belanja daripada kata per item
   // (mis. "INDOMARET" tetap Keperluan walau ada "Indomie" di daftar belanja).
   const category =
-    matchCategoryKeyword(merchant, allowedCategories) ??
-    guessCategoryFromText(text, allowedCategories, fallbackCategory);
+    txType === 'income'
+      ? allowedCategories.includes('Gaji') && /(gaji|payroll)/i.test(text)
+        ? 'Gaji'
+        : allowedCategories.includes('Lainnya')
+          ? 'Lainnya'
+          : fallbackCategory
+      : matchCategoryKeyword(merchant, allowedCategories) ??
+        guessCategoryFromText(text, allowedCategories, fallbackCategory);
 
   const items: ReceiptItem[] = [];
   for (const line of lines) {
@@ -326,6 +345,7 @@ export function parseReceiptText(
   return {
     source: 'ocr',
     isReceipt: looksLikeReceipt,
+    txType,
     merchant,
     date,
     currency: 'IDR',

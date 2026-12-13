@@ -3,6 +3,7 @@ import {
   Calendar,
   Download,
   FileJson,
+  Sparkles,
   Tag,
   TrendingDown,
   TrendingUp,
@@ -14,6 +15,7 @@ import {
   computeMonthlyCashflowSeries,
   computeMonthlyInsights,
   computeSavingsRate,
+  computeYearInReview,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
   getCurrentMonthKey,
@@ -51,8 +53,98 @@ export function ReportsTab({
   const [rangeEnd, setRangeEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
+  const [reviewYear, setReviewYear] = useState<string>(() => String(new Date().getFullYear()));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+
+  const availableYears = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())]);
+    for (const tx of transactions) {
+      const y = (tx.date || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) years.add(y);
+    }
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
+  const yearReview = useMemo(
+    () => computeYearInReview(transactions, reviewYear),
+    [transactions, reviewYear],
+  );
+
+  const downloadYearPosterPng = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1120;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const grad = ctx.createLinearGradient(0, 0, 900, 1120);
+    grad.addColorStop(0, '#EBF5FF');
+    grad.addColorStop(0.55, '#FFF0F6');
+    grad.addColorStop(1, '#FFF9E6');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 900, 1120);
+
+    ctx.strokeStyle = '#1E3A5F';
+    ctx.lineWidth = 8;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.roundRect(54, 54, 792, 1012, 42);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1E3A5F';
+    ctx.font = '800 44px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Kilas Balik ${yearReview.year}`, 102, 148);
+    ctx.fillStyle = '#DB2777';
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Catatanku ID — Poster Ringkasan Keuangan Tahunan', 102, 192);
+
+    const cards = [
+      { label: 'Total Pemasukan', val: formatRupiah(yearReview.totalIncome), bg: '#EBF5FF', ink: '#0369A1', y: 245 },
+      { label: 'Total Pengeluaran', val: formatRupiah(yearReview.totalExpense), bg: '#FFF0F6', ink: '#9D174D', y: 395 },
+      { label: 'Selisih Tabungan Bersih', val: formatRupiah(yearReview.netSavings), bg: '#FFF9E6', ink: '#1E3A5F', y: 545 },
+    ];
+    for (const c of cards) {
+      ctx.fillStyle = c.bg;
+      ctx.beginPath();
+      ctx.roundRect(102, c.y, 696, 122, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#1E3A5F';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = c.ink;
+      ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(c.label, 134, c.y + 44);
+      ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(c.val, 134, c.y + 94);
+    }
+
+    ctx.fillStyle = '#1E3A5F';
+    ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+    const metaLines = [
+      `Total Transaksi: ${yearReview.txCount} catatan (${yearReview.activeDaysCount} hari aktif)`,
+      `Rasio Tabungan: ${yearReview.savingsRate === null ? '-' : `${yearReview.savingsRate}%`}`,
+      `Kategori Terbesar: ${
+        yearReview.topExpenseCategory
+          ? `${yearReview.topExpenseCategory.category} (${formatRupiah(yearReview.topExpenseCategory.amount)})`
+          : '-'
+      }`,
+      `Bulan Teraktif: ${yearReview.busiestMonthLabel || '-'}`,
+    ];
+    metaLines.forEach((line, idx) => {
+      ctx.fillText(line, 102, 745 + idx * 54);
+    });
+
+    ctx.fillStyle = '#64748B';
+    ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Dicatat rapi bersama Catatanku ID ✨', 102, 1018);
+
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `catatanku-kilas-balik-${yearReview.year}.png`;
+    a.click();
+  };
 
   const availableTags = useMemo(() => {
     const set = new Set<string>();
@@ -458,6 +550,79 @@ export function ReportsTab({
         )}
       </div>
 
+      {/* Kilas Balik Tahunan (Year-in-Review Poster Card) */}
+      <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#DB2777]" />
+            <h4 className="font-bold text-[#1E3A5F] text-sm">
+              Poster Kilas Balik {yearReview.year}
+            </h4>
+            {availableYears.length > 1 && (
+              <select
+                value={reviewYear}
+                onChange={(e) => setReviewYear(e.target.value)}
+                aria-label="Pilih tahun kilas balik"
+                className="px-2 py-0.5 rounded-full bg-[#F4FAFF] border border-[#B8E0F6] text-[11px] font-bold text-[#1E3A5F]"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={downloadYearPosterPng}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] text-xs font-extrabold transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Simpan Poster (.png)
+          </button>
+        </div>
+
+        <div className="rounded-3xl bg-gradient-to-br from-[#EBF5FF] via-[#FFF0F6] to-[#FFF9E6] border-2 border-[#1E3A5F] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold text-[#1E3A5F]">
+                Year-in-Review {yearReview.year}
+              </p>
+              <p className="text-[10.5px] text-slate-600">
+                {yearReview.txCount} catatan di {yearReview.activeDaysCount} hari aktif
+                {yearReview.busiestMonthLabel ? ` • Teraktif: ${yearReview.busiestMonthLabel}` : ''}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-[#1E3A5F] text-[11px] font-extrabold text-[#0369A1]">
+              {yearReview.savingsRate === null ? 'Rasio -' : `Tabung ${yearReview.savingsRate}%`}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div className="rounded-2xl bg-white/90 border border-[#B8E0F6] p-2.5">
+              <p className="text-[10px] font-bold text-[#0369A1]">Pemasukan {yearReview.year}</p>
+              <p className="font-extrabold text-[#1E3A5F] tabular-nums">
+                {maskMoneyDisplay(formatRupiah(yearReview.totalIncome), hideBalances)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/90 border border-[#FFB7D5] p-2.5">
+              <p className="text-[10px] font-bold text-[#9D174D]">Pengeluaran {yearReview.year}</p>
+              <p className="font-extrabold text-[#1E3A5F] tabular-nums">
+                {maskMoneyDisplay(formatRupiah(yearReview.totalExpense), hideBalances)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/90 border border-amber-200 p-2.5">
+              <p className="text-[10px] font-bold text-amber-900">Kategori Teratas</p>
+              <p className="font-extrabold text-[#1E3A5F] truncate">
+                {yearReview.topExpenseCategory
+                  ? `${yearReview.topExpenseCategory.category} (${maskMoneyDisplay(formatRupiah(yearReview.topExpenseCategory.amount), hideBalances)})`
+                  : '-'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Backup & Restore JSON */}
       <div className="pt-4 border-t border-slate-100 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -561,6 +726,79 @@ export function ReportsTab({
             )}
           </div>
         )}
+      </div>
+
+      {/* Kilas Balik Tahunan (Year-in-Review Poster Card) */}
+      <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#DB2777]" />
+            <h4 className="font-bold text-[#1E3A5F] text-sm">
+              Poster Kilas Balik {yearReview.year}
+            </h4>
+            {availableYears.length > 1 && (
+              <select
+                value={reviewYear}
+                onChange={(e) => setReviewYear(e.target.value)}
+                aria-label="Pilih tahun kilas balik"
+                className="px-2 py-0.5 rounded-full bg-[#F4FAFF] border border-[#B8E0F6] text-[11px] font-bold text-[#1E3A5F]"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={downloadYearPosterPng}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] text-xs font-extrabold transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Simpan Poster (.png)
+          </button>
+        </div>
+
+        <div className="rounded-3xl bg-gradient-to-br from-[#EBF5FF] via-[#FFF0F6] to-[#FFF9E6] border-2 border-[#1E3A5F] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold text-[#1E3A5F]">
+                Year-in-Review {yearReview.year}
+              </p>
+              <p className="text-[10.5px] text-slate-600">
+                {yearReview.txCount} catatan di {yearReview.activeDaysCount} hari aktif
+                {yearReview.busiestMonthLabel ? ` • Teraktif: ${yearReview.busiestMonthLabel}` : ''}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-[#1E3A5F] text-[11px] font-extrabold text-[#0369A1]">
+              {yearReview.savingsRate === null ? 'Rasio -' : `Tabung ${yearReview.savingsRate}%`}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div className="rounded-2xl bg-white/90 border border-[#B8E0F6] p-2.5">
+              <p className="text-[10px] font-bold text-[#0369A1]">Pemasukan {yearReview.year}</p>
+              <p className="font-extrabold text-[#1E3A5F] tabular-nums">
+                {maskMoneyDisplay(formatRupiah(yearReview.totalIncome), hideBalances)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/90 border border-[#FFB7D5] p-2.5">
+              <p className="text-[10px] font-bold text-[#9D174D]">Pengeluaran {yearReview.year}</p>
+              <p className="font-extrabold text-[#1E3A5F] tabular-nums">
+                {maskMoneyDisplay(formatRupiah(yearReview.totalExpense), hideBalances)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/90 border border-amber-200 p-2.5">
+              <p className="text-[10px] font-bold text-amber-900">Kategori Teratas</p>
+              <p className="font-extrabold text-[#1E3A5F] truncate">
+                {yearReview.topExpenseCategory
+                  ? `${yearReview.topExpenseCategory.category} (${maskMoneyDisplay(formatRupiah(yearReview.topExpenseCategory.amount), hideBalances)})`
+                  : '-'}
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Backup & Restore JSON */}

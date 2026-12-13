@@ -2,6 +2,13 @@ export type TransactionType = 'income' | 'expense' | 'transfer';
 
 export type ThemeAccentPalette = 'sky' | 'sakura' | 'matcha' | 'lavender';
 
+export interface UiPreferencesConfig {
+  darkMode: boolean;
+  themeAccent: ThemeAccentPalette;
+  soundMuted: boolean;
+  hideBalances: boolean;
+}
+
 export interface Wallet {
   id: string;
   name: string;

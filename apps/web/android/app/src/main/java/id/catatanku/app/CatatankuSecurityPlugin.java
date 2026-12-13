@@ -286,4 +286,10 @@ public class CatatankuSecurityPlugin extends Plugin {
         String rawJson = CatatankuNotificationListener.consumeDraftsJson(getContext());
         call.resolve(new JSObject().put("itemsJson", rawJson));
     }
+
+    @PluginMethod
+    public void consumeLastCrash(PluginCall call) {
+        String rawJson = CatatankuCrashLogger.consumeLastCrashJson(getContext());
+        call.resolve(new JSObject().put("crashJson", rawJson));
+    }
 }

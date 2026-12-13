@@ -8,6 +8,7 @@ import type {
   RecurringRule,
   SavingsGoal,
   Transaction,
+  UiPreferencesConfig,
   Wallet,
 } from '../types/finance';
 
@@ -23,6 +24,7 @@ export interface RemoteFinanceState {
   customCategories?: CustomCategoriesConfig;
   quickTemplates?: QuickTemplate[];
   deletedIds?: Record<string, number>;
+  uiPreferences?: UiPreferencesConfig;
   updatedAt: number;
 }
 

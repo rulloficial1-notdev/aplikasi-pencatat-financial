@@ -32,6 +32,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CatatankuSecurityPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        CatatankuCrashLogger.install(this);
         CatatankuTtsPlugin.createChannels(this);
         handleShortcutIntent(getIntent());
 

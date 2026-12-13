@@ -174,6 +174,8 @@ import { ReportsTab } from './components/ReportsTab';
 import { WalletsTab } from './components/WalletsTab';
 import { GoalsTab } from './components/GoalsTab';
 import { PinLockScreen } from './components/PinLockScreen';
+import { installGlobalErrorReporters, reportAppError } from './lib/errorReporter';
+import { consumeNativeCrash } from './lib/pinLock';
 import { RecurringSection } from './components/RecurringSection';
 import { SharedBookModal } from './components/SharedBookModal';
 import {
@@ -379,6 +381,23 @@ export function App() {
         const data = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
         const isBlocked = data.active === false || data.status === 'Nonaktif';
         setAccountBlocked(isBlocked);
+        const prefs = data.uiPreferences as Record<string, unknown> | undefined;
+        if (prefs && typeof prefs === 'object') {
+          if (typeof prefs.darkMode === 'boolean') setDarkMode(prefs.darkMode);
+          if (
+            prefs.themeAccent === 'sky' ||
+            prefs.themeAccent === 'sakura' ||
+            prefs.themeAccent === 'matcha' ||
+            prefs.themeAccent === 'lavender'
+          ) {
+            setThemeAccent(prefs.themeAccent);
+          }
+          if (typeof prefs.soundMuted === 'boolean') {
+            setSoundMuted(prefs.soundMuted);
+            persistSoundMuted(prefs.soundMuted);
+          }
+        }
+        uiPrefsHydratedRef.current = true;
         try {
           localStorage.setItem(
             statusCacheKey,
@@ -732,6 +751,39 @@ export function App() {
     }
   }, [themeAccent]);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => isSoundMuted());
+  const uiPrefsHydratedRef = useRef(false);
+
+  useEffect(() => {
+    uiPrefsHydratedRef.current = false;
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user || !uiPrefsHydratedRef.current) return;
+    void setDoc(
+      doc(db, 'users', user.uid),
+      { uiPreferences: { darkMode, themeAccent, soundMuted, updatedAt: Date.now() } },
+      { merge: true },
+    ).catch(() => {
+      // Abaikan jika offline / belum izin
+    });
+  }, [user, darkMode, themeAccent, soundMuted]);
+
+  useEffect(() => installGlobalErrorReporters(() => user?.uid ?? null), [user?.uid]);
+
+  useEffect(() => {
+    void (async () => {
+      const crash = await consumeNativeCrash();
+      if (!crash) return;
+      await reportAppError({
+        source: 'android_crash',
+        message: crash.message,
+        stack: [crash.stack, crash.device ? `Device: ${crash.device}` : '']
+          .filter(Boolean)
+          .join('\n'),
+        userId: user?.uid ?? null,
+      });
+    })();
+  }, [user?.uid]);
   const [streakExpanded, setStreakExpanded] = useState(false);
   const [sharedBookOpen, setSharedBookOpen] = useState(false);
   const [sharedBookId, setSharedBookId] = useState<string>('');
@@ -4827,6 +4879,10 @@ export function App() {
                 <ShieldAlert className="w-3.5 h-3.5 text-[#DB2777]" />
                 Zona Reset &amp; Privasi Data
               </p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-bold">
+                <a href="/privacy" className="text-[#0369A1] underline underline-offset-2">Kebijakan Privasi</a>
+                <a href="/terms" className="text-[#0369A1] underline underline-offset-2">Ketentuan Layanan</a>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"

@@ -140,6 +140,7 @@ const GEMINI_RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
     isReceipt: { type: 'BOOLEAN' },
+    txType: { type: 'STRING', enum: ['expense', 'income', 'transfer'] },
     merchant: { type: 'STRING' },
     date: { type: 'STRING', description: 'Format YYYY-MM-DD, kosong jika tidak terbaca' },
     currency: { type: 'STRING', description: 'Kode ISO: IDR, USD, SGD, MYR, JPY, EUR' },
@@ -171,20 +172,21 @@ const GEMINI_RESPONSE_SCHEMA = {
 
 function buildPrompt(categories: string[], wallets: string[], today: string): string {
   return [
-    'Kamu adalah asisten pencatat keuangan Indonesia. Baca foto struk/nota/bukti transfer ini dengan teliti.',
+    'Kamu adalah asisten pencatat keuangan Indonesia. Baca foto struk/nota/bukti transfer mobile banking/e-wallet ini dengan teliti.',
     `Tanggal hari ini: ${today}.`,
     'Aturan wajib:',
     '- Kembalikan HANYA 1 objek JSON valid tanpa teks tambahan atau markdown.',
     '- Kunci JSON wajib persis:',
-    '  {"isReceipt":boolean,"merchant":string,"date":"YYYY-MM-DD"|"","currency":"IDR"|"USD"|"SGD"|"MYR"|"JPY"|"EUR","total":number,"subtotal":number,"tax":number,"serviceCharge":number,"discount":number,"paymentMethod":string,"category":string,"confidence":"high"|"medium"|"low","warnings":string[],"items":[{"name":string,"qty":number,"price":number,"category":string}]}',
-    '- isReceipt=false jika foto bukan struk/nota/bukti pembayaran.',
-    '- total = jumlah akhir yang benar-benar dibayar (setelah pajak, service, diskon). JANGAN ambil uang tunai yang diberikan atau kembalian.',
+    '  {"isReceipt":boolean,"txType":"expense"|"income"|"transfer","merchant":string,"date":"YYYY-MM-DD"|"","currency":"IDR"|"USD"|"SGD"|"MYR"|"JPY"|"EUR","total":number,"subtotal":number,"tax":number,"serviceCharge":number,"discount":number,"paymentMethod":string,"category":string,"confidence":"high"|"medium"|"low","warnings":string[],"items":[{"name":string,"qty":number,"price":number,"category":string}]}',
+    '- isReceipt=false jika foto bukan struk/nota/bukti transaksi/mutasi.',
+    '- txType: "income" jika foto adalah bukti uang masuk / transfer masuk / dana diterima / top-up masuk / gaji / QRIS masuk; "transfer" jika transfer antar rekening/dompet milik sendiri; default "expense" untuk belanja/pembayaran.',
+    '- total = jumlah akhir yang benar-benar dibayar atau diterima (setelah pajak, service, diskon). JANGAN ambil uang tunai yang diberikan atau kembalian.',
     '- Angka Indonesia memakai titik sebagai pemisah ribuan (25.000 = 25000). Kembalikan angka murni tanpa titik/koma ribuan.',
     '- date format YYYY-MM-DD. Jika tahun 2 digit, anggap 20xx. Kosongkan "" jika tidak ada.',
-    '- merchant = nama toko/restoran singkat dan rapi (contoh: "Indomaret Sudirman").',
-    `- category WAJIB salah satu dari: ${categories.join(', ')}.`,
+    '- merchant = nama toko/restoran atau nama pengirim/penerima singkat dan rapi (contoh: "Indomaret Sudirman" atau "Transfer dari Budi").',
+    `- category WAJIB salah satu dari: ${categories.join(', ')}. Jika txType="income", gunakan kategori pemasukan (mis. Gaji, Bonus, Freelance, Hadiah, Lainnya) jika tersedia.`,
     '- Untuk setiap item, isi name, qty, price (total baris = qty x harga satuan), dan category dari daftar yang sama.',
-    `- paymentMethod: tulis metode bayar yang tertera (QRIS, GoPay, OVO, DANA, ShopeePay, Debit BCA, Kartu Kredit, Tunai, dll). Dompet pengguna: ${wallets.join(', ') || '-'}.`,
+    `- paymentMethod: tulis metode bayar/bank yang tertera (QRIS, GoPay, OVO, DANA, ShopeePay, Debit BCA, BRI, Mandiri, Tunai, dll). Dompet pengguna: ${wallets.join(', ') || '-'}.`,
     '- currency default "IDR" kecuali jelas mata uang lain.',
     '- confidence="low" jika foto buram/terpotong/tulisan tangan; tambahkan alasan singkat Bahasa Indonesia di warnings.',
   ].join('\n');

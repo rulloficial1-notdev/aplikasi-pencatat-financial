@@ -21,15 +21,17 @@ import {
   type ReceiptItem,
   type ReceiptScanResult,
 } from '../lib/receiptParser';
-import type { Wallet } from '../types/finance';
+import type { TransactionType, Wallet } from '../types/finance';
 import { WalletSelect } from './WalletSelect';
 
 export interface ReceiptScanSingleDraft {
+  txType: TransactionType;
   title: string;
   amount: number;
   date: string;
   category: string;
   walletId: string;
+  toWalletId?: string;
   note: string;
   receiptImage: string;
 }
@@ -46,6 +48,7 @@ interface ReceiptScanModalProps {
   open: boolean;
   onClose: () => void;
   categories: string[];
+  incomeCategories?: string[];
   wallets: Wallet[];
   defaultWalletId: string;
   defaultCategory: string;
@@ -192,6 +195,7 @@ export function ReceiptScanModal({
   open,
   onClose,
   categories,
+  incomeCategories = ['Gaji', 'Bonus', 'Freelance', 'Hadiah', 'Lainnya'],
   wallets,
   defaultWalletId,
   defaultCategory,
@@ -215,11 +219,13 @@ export function ReceiptScanModal({
   const [scanImage, setScanImage] = useState('');
   const [attachmentImage, setAttachmentImage] = useState('');
 
+  const [txType, setTxType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amountText, setAmountText] = useState('');
   const [date, setDate] = useState(() => todayIso());
   const [category, setCategory] = useState(safeDefaultCategory);
   const [walletId, setWalletId] = useState(defaultWalletId);
+  const [toWalletId, setToWalletId] = useState(wallets[1]?.id || defaultWalletId);
   const [note, setNote] = useState('');
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [currency, setCurrency] = useState<string>('IDR');
@@ -245,11 +251,13 @@ export function ReceiptScanModal({
     setResult(null);
     setScanImage('');
     setAttachmentImage('');
+    setTxType('expense');
     setTitle('');
     setAmountText('');
     setDate(todayIso());
     setCategory(safeDefaultCategory);
     setWalletId(defaultWalletId);
+    setToWalletId(wallets[1]?.id || defaultWalletId);
     setNote('');
     setItems([]);
     setCurrency('IDR');
@@ -301,7 +309,7 @@ export function ReceiptScanModal({
       try {
         const outcome = await scanReceipt({
           file,
-          categories,
+          categories: Array.from(new Set([...categories, ...incomeCategories])),
           fallbackCategory: safeDefaultCategory,
           walletNames: wallets.map((w) => w.name),
           userId,
@@ -348,11 +356,30 @@ export function ReceiptScanModal({
         setResult(scanned);
         setScanImage(outcome.scanImage);
         setNotice(outcome.notice);
-        setTitle(scanned.merchant || itemNote || 'Belanja');
+        setTxType(scanned.txType);
+        setTitle(
+          scanned.merchant ||
+            itemNote ||
+            (scanned.txType === 'income'
+              ? 'Dana Masuk'
+              : scanned.txType === 'transfer'
+                ? 'Transfer Saldo'
+                : 'Belanja'),
+        );
         setAmountText(formatNominalInput(String(rupiahTotal)));
         setDate(scanned.date || todayIso());
-        setCategory(scanned.category || safeDefaultCategory);
-        setWalletId(guessWalletId(scanned.paymentMethod, wallets) || defaultWalletId);
+        const nextCat =
+          scanned.txType === 'income'
+            ? incomeCategories.includes(scanned.category)
+              ? scanned.category
+              : incomeCategories[incomeCategories.length - 1] || 'Lainnya'
+            : scanned.txType === 'transfer'
+              ? 'Transfer'
+              : scanned.category || safeDefaultCategory;
+        setCategory(nextCat);
+        const guessedWallet = guessWalletId(scanned.paymentMethod, wallets) || defaultWalletId;
+        setWalletId(guessedWallet);
+        setToWalletId(wallets.find((w) => w.id !== guessedWallet)?.id || defaultWalletId);
         setNote([itemNote, fxNote].filter(Boolean).join(' • '));
         setItems(scanned.items);
         setCurrency(scannedCurrency);
@@ -431,11 +458,13 @@ export function ReceiptScanModal({
     }
     onApplySingle(
       {
+        txType,
         title: title.trim(),
         amount: amountValue,
         date: date || todayIso(),
-        category,
+        category: txType === 'transfer' ? 'Transfer' : category,
         walletId,
+        ...(txType === 'transfer' ? { toWalletId } : {}),
         note: note.trim(),
         receiptImage: persistAttachment,
       },
@@ -450,11 +479,13 @@ export function ReceiptScanModal({
     }
     onApplySingle(
       {
+        txType,
         title: title.trim(),
         amount: amountValue,
         date: date || todayIso(),
-        category,
+        category: txType === 'transfer' ? 'Transfer' : category,
         walletId,
+        ...(txType === 'transfer' ? { toWalletId } : {}),
         note: note.trim(),
         receiptImage: persistAttachment,
       },
@@ -688,10 +719,38 @@ export function ReceiptScanModal({
               </ul>
             )}
 
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['expense', 'income', 'transfer'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    setTxType(t);
+                    if (t === 'income' && !incomeCategories.includes(category)) {
+                      setCategory(incomeCategories[incomeCategories.length - 1] || 'Lainnya');
+                    } else if (t === 'expense' && !categories.includes(category)) {
+                      setCategory(safeDefaultCategory);
+                    }
+                  }}
+                  className={`py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                    txType === t
+                      ? t === 'income'
+                        ? 'bg-[#EBF5FF] border-[#0369A1] text-[#0369A1]'
+                        : t === 'transfer'
+                          ? 'bg-[#FFF9E6] border-amber-400 text-amber-900'
+                          : 'bg-[#FFF0F6] border-[#DB2777] text-[#9D174D]'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {t === 'expense' ? 'Pengeluaran' : t === 'income' ? 'Pemasukan' : 'Transfer'}
+                </button>
+              ))}
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 Keterangan / Nama Toko
-                <FieldFlag show={!result.merchant} text="toko tak terbaca" />
+                <FieldFlag show={!result.merchant} text="tak terbaca" />
               </label>
               <input
                 type="text"
@@ -773,29 +832,39 @@ export function ReceiptScanModal({
               </div>
             )}
 
-            <div>
-              <p className="text-[11px] font-bold text-slate-500 mb-1">Kategori</p>
-              <div className="flex flex-wrap gap-1.5">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition ${
-                      category === cat
-                        ? 'bg-[#FFF0F6] border-[#1E3A5F] text-[#9D174D]'
-                        : 'bg-slate-50 border-slate-200 text-slate-500'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+            {txType !== 'transfer' && (
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 mb-1">Kategori</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(txType === 'income' ? incomeCategories : categories).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition ${
+                        category === cat
+                          ? 'bg-[#FFF0F6] border-[#1E3A5F] text-[#9D174D]'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
-              <p className="text-[11px] font-bold text-slate-500 mb-1">Dompet / Metode</p>
+              <p className="text-[11px] font-bold text-slate-500 mb-1">
+                {txType === 'transfer' ? 'Dari Dompet' : 'Dompet / Metode'}
+              </p>
               <WalletSelect wallets={wallets} value={walletId} onChange={setWalletId} />
+              {txType === 'transfer' && (
+                <div className="mt-2">
+                  <p className="text-[11px] font-bold text-slate-500 mb-1">Ke Dompet Tujuan</p>
+                  <WalletSelect wallets={wallets} value={toWalletId} onChange={setToWalletId} />
+                </div>
+              )}
               {result.paymentMethod && (
                 <p className="text-[10px] font-semibold text-slate-400 mt-1">
                   Tertera di struk: {result.paymentMethod}

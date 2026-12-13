@@ -176,6 +176,9 @@ function normalizeSnapshot(raw: unknown): UserFinanceSnapshot {
     ...(customCategories ? { customCategories } : {}),
     ...(quickTemplates ? { quickTemplates } : {}),
     ...(deletedIds ? { deletedIds } : {}),
+    ...(obj.uiPreferences && typeof obj.uiPreferences === 'object'
+      ? { uiPreferences: obj.uiPreferences }
+      : {}),
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   };
 }

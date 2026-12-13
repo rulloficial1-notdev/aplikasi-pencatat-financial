@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import './index.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PrivacyPolicyPage, TermsOfServicePage } from './components/LegalPages';
 
 try {
   if (localStorage.getItem('catatku_theme_v1') === 'dark') {
@@ -25,10 +26,13 @@ if (
   });
 }
 
+const path = (typeof window !== 'undefined' ? window.location.pathname : '/')
+  .replace(/\/+$/, '') || '/';
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {path === '/privacy' ? <PrivacyPolicyPage /> : path === '/terms' ? <TermsOfServicePage /> : <App />}
     </ErrorBoundary>
   </StrictMode>
 );

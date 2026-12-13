@@ -21,6 +21,7 @@ interface CatatankuSecurityPluginInterface {
   isBankListenerEnabled(): Promise<{ enabled: boolean }>;
   openBankListenerSettings(): Promise<{ opened: boolean }>;
   consumePendingBankDrafts(): Promise<{ itemsJson: string }>;
+  consumeLastCrash(): Promise<{ crashJson: string }>;
   addListener(
     eventName: 'shortcutAction',
     listenerFunc: (data: { action?: AppShortcutAction }) => void,
@@ -233,5 +234,31 @@ export async function verifyUserPin(userId: string | null, pin: string): Promise
     return actual === expected;
   } catch {
     return false;
+  }
+}
+
+export interface NativeCrashSnapshot {
+  message: string;
+  stack?: string;
+  device?: string;
+  ts?: number;
+}
+
+export async function consumeNativeCrash(): Promise<NativeCrashSnapshot | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await CatatankuSecurity.consumeLastCrash();
+    const raw = typeof res?.crashJson === 'string' ? res.crashJson : '';
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed.message !== 'string') return null;
+    return {
+      message: parsed.message,
+      ...(typeof parsed.stack === 'string' ? { stack: parsed.stack } : {}),
+      ...(typeof parsed.device === 'string' ? { device: parsed.device } : {}),
+      ...(typeof parsed.ts === 'number' ? { ts: parsed.ts } : {}),
+    };
+  } catch {
+    return null;
   }
 }

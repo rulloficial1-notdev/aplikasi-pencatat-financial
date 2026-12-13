@@ -9,6 +9,7 @@ import type {
   SavingsGoal,
   Transaction,
   TransactionType,
+  UiPreferencesConfig,
   Wallet,
 } from '../types/finance';
 
@@ -446,6 +447,7 @@ export interface FinanceSnapshotData {
   customCategories?: CustomCategoriesConfig;
   quickTemplates?: QuickTemplate[];
   deletedIds?: Record<string, number>;
+  uiPreferences?: UiPreferencesConfig;
   updatedAt: number;
 }
 
@@ -559,6 +561,9 @@ export function mergeFinanceSnapshots(
     ...(mergedCustomCategories ? { customCategories: mergedCustomCategories } : {}),
     ...(mergedTemplates ? { quickTemplates: mergedTemplates } : {}),
     ...(Object.keys(tombstones).length > 0 ? { deletedIds: tombstones } : {}),
+    ...(newer.uiPreferences || older.uiPreferences
+      ? { uiPreferences: newer.uiPreferences || older.uiPreferences }
+      : {}),
     updatedAt: Math.max(localSnap.updatedAt, remoteSnap.updatedAt, now),
   };
 }
@@ -1038,5 +1043,83 @@ export function parseBankNotificationText(title: string, body: string): ParsedBa
     category,
     channel,
     rawText: combined.slice(0, 140),
+  };
+}
+
+export interface YearInReviewSummary {
+  year: string;
+  totalIncome: number;
+  totalExpense: number;
+  netSavings: number;
+  savingsRate: number | null;
+  txCount: number;
+  activeDaysCount: number;
+  topExpenseCategory: { category: string; amount: number } | null;
+  biggestExpenseDay: { date: string; amount: number } | null;
+  busiestMonthLabel: string | null;
+}
+
+const MONTH_FULL_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+/**
+ * Ringkasan kilas balik tahunan (Year-in-Review) untuk poster & laporan tahunan.
+ */
+export function computeYearInReview(
+  transactions: Transaction[],
+  year = String(new Date().getFullYear()),
+): YearInReviewSummary {
+  let totalIncome = 0;
+  let totalExpense = 0;
+  let txCount = 0;
+  const activeDays = new Set<string>();
+  const expenseByCat: Record<string, number> = {};
+  const expenseByDay: Record<string, number> = {};
+  const countByMonth: Record<string, number> = {};
+
+  for (const tx of transactions) {
+    if (!tx.date || !tx.date.startsWith(year)) continue;
+    txCount += 1;
+    const dayKey = tx.date.slice(0, 10);
+    activeDays.add(dayKey);
+    const mon = tx.date.slice(5, 7);
+    countByMonth[mon] = (countByMonth[mon] || 0) + 1;
+    if (tx.type === 'income') {
+      totalIncome += tx.amount;
+    } else if (tx.type === 'expense') {
+      totalExpense += tx.amount;
+      expenseByCat[tx.category] = (expenseByCat[tx.category] || 0) + tx.amount;
+      expenseByDay[dayKey] = (expenseByDay[dayKey] || 0) + tx.amount;
+    }
+  }
+
+  const topCatEntry = Object.entries(expenseByCat).sort((a, b) => b[1] - a[1])[0];
+  const biggestDayEntry = Object.entries(expenseByDay).sort((a, b) => b[1] - a[1])[0];
+  const busiestMonEntry = Object.entries(countByMonth).sort((a, b) => b[1] - a[1])[0];
+  const monIdx = busiestMonEntry ? parseInt(busiestMonEntry[0], 10) - 1 : -1;
+
+  return {
+    year,
+    totalIncome,
+    totalExpense,
+    netSavings: totalIncome - totalExpense,
+    savingsRate: computeSavingsRate(totalIncome, totalExpense),
+    txCount,
+    activeDaysCount: activeDays.size,
+    topExpenseCategory: topCatEntry ? { category: topCatEntry[0], amount: topCatEntry[1] } : null,
+    biggestExpenseDay: biggestDayEntry ? { date: biggestDayEntry[0], amount: biggestDayEntry[1] } : null,
+    busiestMonthLabel: monIdx >= 0 && monIdx < 12 ? MONTH_FULL_NAMES_ID[monIdx] : null,
   };
 }
