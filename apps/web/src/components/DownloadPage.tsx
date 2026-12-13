@@ -14,10 +14,10 @@ import {
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const FALLBACK_VERSION = '2.0.11';
-const FALLBACK_APK_NAME = 'catatanku-id-v2.0.11.apk';
+const FALLBACK_VERSION = '2.0.12';
+const FALLBACK_APK_NAME = 'catatanku-id-v2.0.12.apk';
 const FALLBACK_APK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.11/catatanku-id-v2.0.11.apk';
+  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.12/catatanku-id-v2.0.12.apk';
 
 function parseSemverScore(raw: string): number {
   const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
@@ -169,9 +169,9 @@ export function DownloadPage() {
         {/* Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { title: 'Catat < 10 Detik', desc: 'Pintasan 1x tap, transaksi berulang otomatis, & filter cepat.', bg: 'bg-[#EBF5FF] border-[#B8E0F6]' },
-            { title: 'Pengingat & Suara', desc: 'Alarm utang H-1/Hari-H, rutin otomatis, & suara ding transaksi.', bg: 'bg-[#FFF0F6] border-[#FFB7D5]' },
-            { title: 'Aman & Lengkap', desc: 'Kunci PIN auto-lock, ekspor CSV/Excel/PDF, & Backup JSON.', bg: 'bg-[#FFF9E6] border-amber-200' },
+            { title: 'Catat < 10 Detik', desc: 'Pintasan layar utama Android, foto struk, transaksi rutin & filter cepat.', bg: 'bg-[#EBF5FF] border-[#B8E0F6]' },
+            { title: 'Pengingat & Tema', desc: 'Alarm utang H-1/Hari-H, suara ding, PWA offline & Mode Gelap.', bg: 'bg-[#FFF0F6] border-[#FFB7D5]' },
+            { title: 'Aman & Lengkap', desc: 'PIN + Biometrik Sidik Jari, ekspor/impor CSV, PDF, & sinkron anti-konflik.', bg: 'bg-[#FFF9E6] border-amber-200' },
           ].map((item) => (
             <div key={item.title} className={`p-4 rounded-3xl border-2 ${item.bg} space-y-1`}>
               <div className="flex items-center gap-1.5 font-extrabold text-xs">

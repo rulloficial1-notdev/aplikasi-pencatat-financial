@@ -26,6 +26,7 @@ interface ReportsTabProps {
   onRequestExport: (format: ExportFormat, periodLabel: string, filteredTx: Transaction[]) => void;
   onExportBackupJson: () => void;
   onImportBackupJson: (file: File) => Promise<void>;
+  onImportCsv?: (file: File) => Promise<void>;
 }
 
 type PeriodMode = 'this_month' | 'last_month' | 'all' | 'custom' | 'range';
@@ -36,12 +37,14 @@ export function ReportsTab({
   onRequestExport,
   onExportBackupJson,
   onImportBackupJson,
+  onImportCsv,
 }: ReportsTabProps) {
   const [periodMode, setPeriodMode] = useState<PeriodMode>('this_month');
   const [customMonth, setCustomMonth] = useState<string>(() => getCurrentMonthKey());
   const [rangeStart, setRangeStart] = useState<string>(() => `${getCurrentMonthKey()}-01`);
   const [rangeEnd, setRangeEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeMonthKey = useMemo(() => {
     if (periodMode === 'this_month') return getCurrentMonthKey();
@@ -347,6 +350,16 @@ export function ReportsTab({
             <Upload className="w-3.5 h-3.5" />
             Impor JSON
           </button>
+          {onImportCsv && (
+            <button
+              type="button"
+              onClick={() => csvInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] border border-amber-300 text-xs font-bold transition"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Impor CSV
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -358,6 +371,19 @@ export function ReportsTab({
               if (file) void onImportBackupJson(file);
             }}
           />
+          {onImportCsv && (
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept="text/csv,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void onImportCsv(file);
+              }}
+            />
+          )}
         </div>
       </div>
     </section>

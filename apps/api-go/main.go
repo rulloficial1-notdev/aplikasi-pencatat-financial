@@ -1,9 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -1001,14 +1009,33 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid broadcast payload")
 			return
 		}
+		title, _ := payload["title"].(string)
+		body, _ := payload["body"].(string)
+		target, _ := payload["target"].(string)
+		targetUserID, _ := payload["targetUserId"].(string)
+
 		mu.Lock()
-		activeCount := len(store.FcmTokens)
+		var targetTokens []string
+		for token, reg := range store.FcmTokens {
+			if target == "user" && targetUserID != "" && reg.UserID != targetUserID {
+				continue
+			}
+			targetTokens = append(targetTokens, token)
+		}
 		mu.Unlock()
-		log.Printf("[FCM Broadcast] target=%v title=%v soundMode=%v audioLabel=%v activeTokens=%d\n",
-			payload["target"], payload["title"], payload["soundMode"], payload["audioLabel"], activeCount)
+
+		sentCount, failedCount, configured := dispatchFcmV1Batch(targetTokens, title, body)
+		status := "queued_no_service_account"
+		if configured {
+			status = "sent"
+		}
+		log.Printf("[FCM Broadcast] status=%s target=%v title=%v tokens=%d sent=%d failed=%d\n",
+			status, target, title, len(targetTokens), sentCount, failedCount)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":       "queued",
-			"activeTokens": activeCount,
+			"status":       status,
+			"activeTokens": len(targetTokens),
+			"sentCount":    sentCount,
+			"failedCount":  failedCount,
 		})
 	})
 
@@ -1032,6 +1059,12 @@ func startDailyReminderScheduler() {
 		today := local.Format("2006-01-02")
 
 		if local.Hour() == 20 && local.Minute() == 0 {
+			type pendingDaily struct {
+				token string
+				body  string
+			}
+			var queue []pendingDaily
+
 			mu.Lock()
 			if lastSentDate != today {
 				lastSentDate = today
@@ -1045,7 +1078,7 @@ func startDailyReminderScheduler() {
 						name = "Kak"
 					}
 					body := fmt.Sprintf("Udah mencatat hari ini, %s? Yuk catat pengeluaran atau pemasukanmu biar rapi.", name)
-					log.Printf("[FCM Daily] Kirim ke %s: %s\n", token[:min(8, len(token))], body)
+					queue = append(queue, pendingDaily{token: token, body: body})
 					reg.LastSentDate = today
 					dirty = true
 				}
@@ -1054,6 +1087,163 @@ func startDailyReminderScheduler() {
 				}
 			}
 			mu.Unlock()
+
+			for _, item := range queue {
+				sent, _, configured := dispatchFcmV1Batch([]string{item.token}, "Pengingat Catatanku ID", item.body)
+				log.Printf("[FCM Daily] token=%s configured=%v sent=%d\n", item.token[:min(8, len(item.token))], configured, sent)
+			}
 		}
 	}
+}
+
+type firebaseServiceAccount struct {
+	ProjectID   string `json:"project_id"`
+	PrivateKey  string `json:"private_key"`
+	ClientEmail string `json:"client_email"`
+	TokenURI    string `json:"token_uri"`
+}
+
+func loadFirebaseServiceAccount() (*firebaseServiceAccount, error) {
+	rawJSON := strings.TrimSpace(os.Getenv("FIREBASE_SERVICE_ACCOUNT_JSON"))
+	if rawJSON == "" {
+		credPath := strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+		if credPath == "" {
+			return nil, fmt.Errorf("no firebase service account configured")
+		}
+		data, err := os.ReadFile(credPath)
+		if err != nil {
+			return nil, err
+		}
+		rawJSON = string(data)
+	}
+	var sa firebaseServiceAccount
+	if err := json.Unmarshal([]byte(rawJSON), &sa); err != nil {
+		return nil, err
+	}
+	if sa.ProjectID == "" || sa.PrivateKey == "" || sa.ClientEmail == "" {
+		return nil, fmt.Errorf("incomplete firebase service account")
+	}
+	if sa.TokenURI == "" {
+		sa.TokenURI = "https://oauth2.googleapis.com/token"
+	}
+	return &sa, nil
+}
+
+func fetchFcmAccessToken(sa *firebaseServiceAccount) (string, error) {
+	block, _ := pem.Decode([]byte(sa.PrivateKey))
+	if block == nil {
+		return "", fmt.Errorf("invalid private key PEM")
+	}
+	parsedKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return "", err
+	}
+	rsaKey, ok := parsedKey.(*rsa.PrivateKey)
+	if !ok {
+		return "", fmt.Errorf("private key is not RSA")
+	}
+
+	now := time.Now().Unix()
+	headerJSON, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT"})
+	claimsJSON, _ := json.Marshal(map[string]any{
+		"iss":   sa.ClientEmail,
+		"scope": "https://www.googleapis.com/auth/firebase.messaging",
+		"aud":   sa.TokenURI,
+		"exp":   now + 3600,
+		"iat":   now,
+	})
+
+	enc := base64.RawURLEncoding
+	signingInput := enc.EncodeToString(headerJSON) + "." + enc.EncodeToString(claimsJSON)
+	hash := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, rsaKey, crypto.SHA256, hash[:])
+	if err != nil {
+		return "", err
+	}
+	assertion := signingInput + "." + enc.EncodeToString(sig)
+
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")
+	form.Set("assertion", assertion)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.PostForm(sa.TokenURI, form)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("oauth token error %d: %s", resp.StatusCode, string(bodyBytes))
+	}
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+		return "", err
+	}
+	return tok.AccessToken, nil
+}
+
+func dispatchFcmV1Batch(tokens []string, title string, body string) (int, int, bool) {
+	sa, err := loadFirebaseServiceAccount()
+	if err != nil {
+		return 0, 0, false
+	}
+	accessToken, err := fetchFcmAccessToken(sa)
+	if err != nil {
+		log.Printf("[FCM] OAuth2 token error: %v\n", err)
+		return 0, len(tokens), true
+	}
+
+	if strings.TrimSpace(title) == "" {
+		title = "Catatanku ID"
+	}
+	if strings.TrimSpace(body) == "" {
+		body = "Ada pembaruan penting di Catatanku ID."
+	}
+
+	endpoint := fmt.Sprintf("https://fcm.googleapis.com/v1/projects/%s/messages:send", sa.ProjectID)
+	client := &http.Client{Timeout: 10 * time.Second}
+	sent := 0
+	failed := 0
+
+	for _, token := range tokens {
+		msgPayload := map[string]any{
+			"message": map[string]any{
+				"token": token,
+				"notification": map[string]string{
+					"title": title,
+					"body":  body,
+				},
+				"android": map[string]any{
+					"priority": "high",
+					"notification": map[string]string{
+						"channel_id": "catatanku_ding_sound_v1",
+						"sound":      "ding_notifikasi",
+					},
+				},
+			},
+		}
+		raw, _ := json.Marshal(msgPayload)
+		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(raw))
+		if err != nil {
+			failed++
+			continue
+		}
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			failed++
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			sent++
+		} else {
+			failed++
+		}
+	}
+	return sent, failed, true
 }

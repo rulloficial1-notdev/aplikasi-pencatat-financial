@@ -3,20 +3,25 @@ import {
   ArrowLeftRight,
   Bell,
   Briefcase,
+  Camera,
   Coffee,
   Eye,
   EyeOff,
+  Fingerprint,
   HelpCircle,
   Home,
+  Image as ImageIcon,
   Lock,
   Megaphone,
   MessageSquarePlus,
+  Moon,
   Pencil,
   PieChart,
   Plus,
   RefreshCw,
   Search,
   ShieldAlert,
+  Sun,
   Target,
   Trash2,
   User as UserIcon,
@@ -77,8 +82,18 @@ import {
   validateBackupPayload,
   validateBudgetUsage,
 } from './lib/financeMath';
-import { clearUserPin, hasPinConfigured, saveUserPin } from './lib/pinLock';
+import {
+  clearUserPin,
+  consumePendingShortcutAction,
+  hasPinConfigured,
+  isBiometricEnabled,
+  isNativeBiometricAvailable,
+  listenAppShortcuts,
+  saveUserPin,
+  setBiometricEnabled,
+} from './lib/pinLock';
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
+import { parseCsvTransactions } from './lib/exportBuilders';
 import {
   fetchSystemControl,
   fetchUserInbox,
@@ -579,6 +594,29 @@ export function App() {
   const [pinLocked, setPinLocked] = useState<boolean>(false);
   const [pinConfigured, setPinConfigured] = useState<boolean>(false);
   const [pinDraft, setPinDraft] = useState('');
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricEnabled, setBiometricEnabledState] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('catatku_theme_v1') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-dark', darkMode);
+    try {
+      localStorage.setItem('catatku_theme_v1', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    isNativeBiometricAvailable().then((avail) => setBiometricAvailable(avail));
+  }, []);
 
   // Scoped profile + PIN lock per user
   useEffect(() => {
@@ -607,6 +645,7 @@ export function App() {
     const hasPin = hasPinConfigured(user?.uid ?? null);
     setPinConfigured(hasPin);
     setPinLocked(hasPin);
+    setBiometricEnabledState(isBiometricEnabled(user?.uid ?? null));
 
     if (user) {
       getDoc(doc(db, 'users', user.uid))
@@ -987,6 +1026,7 @@ export function App() {
   const [txCategory, setTxCategory] = useState('Makan');
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [txNote, setTxNote] = useState('');
+  const [txReceiptImage, setTxReceiptImage] = useState('');
   const [txWalletId, setTxWalletId] = useState(INITIAL_WALLETS[0].id);
   const [txToWalletId, setTxToWalletId] = useState(INITIAL_WALLETS[1].id);
 
@@ -1098,6 +1138,35 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [pinConfigured, user, guestMode]);
 
+  useEffect(() => {
+    if (!user && !guestMode) return;
+    const triggerShortcutModal = (action: 'expense' | 'income') => {
+      closeAllFormModals();
+      setEditingTxId(null);
+      setTxType(action);
+      setTxTitle('');
+      setTxAmount('');
+      setTxNote('');
+      setTxReceiptImage('');
+      setTxCategory(action === 'income' ? 'Gaji' : 'Makan');
+      setTxDate(new Date().toISOString().slice(0, 10));
+      setTab('home');
+      setModalOpen(true);
+    };
+
+    void consumePendingShortcutAction().then((action) => {
+      if (action) triggerShortcutModal(action);
+    });
+
+    let cleanup: (() => void) | undefined;
+    void listenAppShortcuts((action) => triggerShortcutModal(action)).then((fn) => {
+      cleanup = fn;
+    });
+    return () => {
+      cleanup?.();
+    };
+  }, [user, guestMode]);
+
   function notifyBudgetAlertIfCrossed(
     tx: Transaction,
     prevTransactions: Transaction[],
@@ -1192,11 +1261,39 @@ export function App() {
     setTxCategory(tx.category);
     setTxDate(tx.date);
     setTxNote(tx.note || '');
+    setTxReceiptImage(tx.receiptImage || '');
     setTxWalletId(tx.walletId);
     if (tx.toWalletId) {
       setTxToWalletId(tx.toWalletId);
     }
     setModalOpen(true);
+  }
+
+  async function compressReceiptFile(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca foto struk.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format gambar tidak valid.'));
+        img.onload = () => {
+          const maxSide = 720;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Browser tidak mendukung kompresi gambar.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function handleQuickAdd(tpl: QuickTemplate) {
@@ -1244,6 +1341,7 @@ export function App() {
       ...(txType === 'transfer' && txToWalletId ? { toWalletId: txToWalletId } : {}),
       date: txDate,
       ...(txNote.trim() ? { note: txNote.trim() } : {}),
+      ...(txReceiptImage ? { receiptImage: txReceiptImage } : {}),
     };
 
     try {
@@ -1256,6 +1354,7 @@ export function App() {
       setTxTitle('');
       setTxAmount('');
       setTxNote('');
+      setTxReceiptImage('');
       setModalOpen(false);
     } catch (err: unknown) {
       setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi ke server.');
@@ -1394,6 +1493,58 @@ export function App() {
       });
     } catch {
       setErrorNotif('Gagal membaca file JSON. Pastikan file tidak rusak.');
+    }
+  }
+
+  async function handleImportCsvFile(file: File) {
+    try {
+      const text = await file.text();
+      const current = financeRef.current;
+      const parsed = parseCsvTransactions(
+        text,
+        current.wallets,
+        current.wallets[0]?.id || INITIAL_WALLETS[0].id,
+      );
+      if (parsed.transactions.length === 0) {
+        setErrorNotif('Tidak ada baris transaksi valid yang bisa diimpor dari file CSV ini.');
+        return;
+      }
+      setConfirmAction({
+        title: `Impor ${parsed.transactions.length} transaksi dari CSV?`,
+        description:
+          parsed.skippedRows > 0
+            ? `${parsed.transactions.length} transaksi valid akan ditambahkan & saldo dompet diperbarui (${parsed.skippedRows} baris dilewati).`
+            : `${parsed.transactions.length} transaksi akan ditambahkan ke catatanmu dan memperbarui saldo dompet.`,
+        confirmLabel: 'Impor Sekarang',
+        onConfirm: async () => {
+          setConfirmAction(null);
+          try {
+            const latest = financeRef.current;
+            let nextWallets = latest.wallets;
+            for (const tx of parsed.transactions) {
+              nextWallets = applyTransactionToWallets(nextWallets, tx, false);
+            }
+            const nextTransactions = [...parsed.transactions, ...latest.transactions].sort((a, b) =>
+              (b.date || '').localeCompare(a.date || ''),
+            );
+            await commitFinanceChange({
+              ...latest,
+              wallets: nextWallets,
+              transactions: nextTransactions,
+            });
+            notifyActivityChange(
+              `${parsed.transactions.length} transaksi dari CSV berhasil diimpor!`,
+              'Impor CSV Selesai',
+              `${parsed.transactions.length} catatan ditambahkan ke aplikasi.`,
+              'export',
+            );
+          } catch (err: unknown) {
+            setErrorNotif(err instanceof Error ? err.message : 'Gagal mengimpor file CSV.');
+          }
+        },
+      });
+    } catch {
+      setErrorNotif('Gagal membaca file CSV. Pastikan format teks valid.');
     }
   }
 
@@ -1740,6 +1891,15 @@ export function App() {
             </div>
 
             <div data-tour="header-actions" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDarkMode((prev) => !prev)}
+                title={darkMode ? 'Beralih ke Mode Pastel Terang' : 'Beralih ke Mode Gelap'}
+                aria-label="Ubah tema tampilan"
+                className="p-2 sm:p-2.5 rounded-2xl bg-[#FFF9E6] hover:bg-amber-100 text-[#1E3A5F] transition active:scale-95"
+              >
+                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </button>
               {systemControl.donationEnabled && systemControl.donationQrisImage && (
                 <button
                   type="button"
@@ -2111,6 +2271,7 @@ export function App() {
                         setTxTitle('');
                         setTxAmount('');
                         setTxNote('');
+                        setTxReceiptImage('');
                         setModalOpen(true);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF0F6] hover:bg-pink-100 text-[#9D174D] border border-[#FFB7D5] text-[11px] font-bold transition whitespace-nowrap"
@@ -2257,6 +2418,17 @@ export function App() {
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
+                              {tx.receiptImage && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewReceiptUrl(tx.receiptImage || null)}
+                                  className="w-7 h-7 rounded-xl bg-[#FFF9E6] hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center transition active:scale-95"
+                                  title="Lihat Foto Struk"
+                                  aria-label="Lihat foto struk"
+                                >
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               <span
                                 className={`font-extrabold text-xs sm:text-sm tabular-nums whitespace-nowrap mr-0.5 ${
                                   tx.type === 'income'
@@ -2570,6 +2742,7 @@ export function App() {
               }
               onExportBackupJson={handleExportBackupJson}
               onImportBackupJson={handleImportBackupJson}
+              onImportCsv={handleImportCsvFile}
             />
           )}
 
@@ -3307,7 +3480,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.11</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.12</p>
                 </div>
               </div>
               <button
@@ -3469,6 +3642,7 @@ export function App() {
                       clearUserPin(user?.uid ?? null);
                       setPinConfigured(false);
                       setPinLocked(false);
+                      setBiometricEnabledState(false);
                       notifyActivityChange(
                         'Kunci PIN dinonaktifkan.',
                         'Keamanan PIN Dimatikan',
@@ -3482,6 +3656,24 @@ export function App() {
                   </button>
                 )}
               </div>
+              {pinConfigured && biometricAvailable && (
+                <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-200/70 text-[11px] font-bold text-[#1E3A5F] cursor-pointer">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Fingerprint className="w-3.5 h-3.5 text-[#0369A1]" />
+                    Buka Kunci dengan Sidik Jari / Biometrik
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={biometricEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setBiometricEnabled(user?.uid ?? null, next);
+                      setBiometricEnabledState(next);
+                    }}
+                    className="w-4 h-4 accent-[#1E3A5F]"
+                  />
+                </label>
+              )}
             </div>
 
             <button
@@ -4764,6 +4956,60 @@ export function App() {
               />
             </div>
 
+            {/* Lampiran Foto Struk / Nota */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-500">Foto Struk / Nota (Opsional)</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EBF5FF] hover:bg-sky-100 border border-[#B8E0F6] text-[10.5px] font-bold text-[#0369A1] cursor-pointer">
+                    <Camera className="w-3 h-3" />
+                    <span>{txReceiptImage ? 'Ganti Foto' : 'Unggah Struk'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const compressed = await compressReceiptFile(file);
+                          setTxReceiptImage(compressed);
+                        } catch (err: unknown) {
+                          setErrorNotif(
+                            err instanceof Error ? err.message : 'Gagal memproses foto struk.',
+                          );
+                        }
+                      }}
+                    />
+                  </label>
+                  {txReceiptImage && (
+                    <button
+                      type="button"
+                      onClick={() => setTxReceiptImage('')}
+                      className="px-2 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[10px] font-bold text-[#9D174D]"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+              </div>
+              {txReceiptImage && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewReceiptUrl(txReceiptImage)}
+                  className="block w-full rounded-2xl overflow-hidden border border-[#B8E0F6] bg-slate-50 max-h-28"
+                >
+                  <img
+                    src={txReceiptImage}
+                    alt="Pratinjau foto struk"
+                    className="w-full h-24 object-cover"
+                  />
+                </button>
+              )}
+            </div>
+
             {/* Tanggal & Dompet / Metode */}
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-3">
@@ -4828,6 +5074,34 @@ export function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {previewReceiptUrl && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4"
+          onClick={() => setPreviewReceiptUrl(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white border-2 border-[#1E3A5F] p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-extrabold text-sm text-[#1E3A5F]">Foto Struk / Nota</h4>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={previewReceiptUrl}
+              alt="Foto Struk Transaksi"
+              className="w-full max-h-[70vh] object-contain rounded-2xl border border-slate-200 bg-slate-50"
+            />
+          </div>
         </div>
       )}
 

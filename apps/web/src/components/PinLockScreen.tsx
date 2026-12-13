@@ -1,6 +1,11 @@
-import { useState } from 'react';
-import { KeyRound, Lock } from 'lucide-react';
-import { verifyUserPin } from '../lib/pinLock';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fingerprint, KeyRound, Lock } from 'lucide-react';
+import {
+  authenticateWithBiometric,
+  isBiometricEnabled,
+  isNativeBiometricAvailable,
+  verifyUserPin,
+} from '../lib/pinLock';
 import { CatAvatarSvg } from './PastelIllustrations';
 
 interface PinLockScreenProps {
@@ -15,6 +20,39 @@ export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockS
   const [checking, setChecking] = useState(false);
   const [confirmForgot, setConfirmForgot] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [biometricReady, setBiometricReady] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const autoPromptedRef = useRef(false);
+
+  const handleBiometricUnlock = useCallback(async () => {
+    setBiometricBusy(true);
+    setError(null);
+    try {
+      const res = await authenticateWithBiometric();
+      if (res.authenticated) {
+        onUnlocked();
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  }, [onUnlocked]);
+
+  useEffect(() => {
+    let active = true;
+    const enabled = isBiometricEnabled(userId);
+    if (!enabled) return;
+    isNativeBiometricAvailable().then((avail) => {
+      if (!active || !avail) return;
+      setBiometricReady(true);
+      if (!autoPromptedRef.current) {
+        autoPromptedRef.current = true;
+        void handleBiometricUnlock();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId, handleBiometricUnlock]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -87,6 +125,18 @@ export function PinLockScreen({ userId, onUnlocked, onForgotPinReset }: PinLockS
         >
           {checking ? 'Memeriksa...' : 'Buka Catatanku'}
         </button>
+
+        {biometricReady && (
+          <button
+            type="button"
+            disabled={biometricBusy}
+            onClick={() => void handleBiometricUnlock()}
+            className="w-full py-2 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] font-extrabold text-xs border-2 border-[#B8E0F6] inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+          >
+            <Fingerprint className="w-4 h-4" />
+            {biometricBusy ? 'Memindai...' : 'Buka dengan Sidik Jari'}
+          </button>
+        )}
 
         {onForgotPinReset && !confirmForgot && (
           <button

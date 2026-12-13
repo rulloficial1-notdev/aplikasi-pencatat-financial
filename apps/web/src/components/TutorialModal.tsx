@@ -100,8 +100,8 @@ const TOUR_STEPS: TourStep[] = [
     id: 'how-to-record',
     tab: 'home',
     selector: '[data-tour="tx-modal-form"]',
-    title: 'Cara Mengisi Catatan Transaksi',
-    desc: 'Pilih Pengeluaran/Pemasukan/Transfer, pilih atau "+ Tambah kategori kustom", isi nominal, dompet & catatan opsional, lalu Simpan (berbunyi "ding!" saat tersimpan).',
+    title: 'Cara Mengisi Catatan & Foto Struk',
+    desc: 'Pilih Pengeluaran/Pemasukan/Transfer, tambah kategori kustom atau lampirkan foto struk/nota, isi nominal & dompet, lalu Simpan (berbunyi "ding!" saat tersimpan).',
   },
   {
     id: 'transactions',
@@ -128,8 +128,8 @@ const TOUR_STEPS: TourStep[] = [
     id: 'reports',
     tab: 'reports',
     selector: '[data-tour="reports-section"]',
-    title: 'Laporan Periode, Rentang Tanggal & Ekspor PDF',
-    desc: 'Pilih Bulan Ini, Bulan Lalu, Semua, Pilih Bulan, atau Rentang Tanggal bebas (misal tanggal gajian), lihat grafik Tren 6 Bulan & Donat, ekspor ke CSV/Excel/PDF, atau Backup/Impor JSON.',
+    title: 'Laporan Rentang Tanggal, PDF & Impor CSV',
+    desc: 'Pilih Bulan Ini, Bulan Lalu, Semua, Pilih Bulan, atau Rentang Tanggal bebas, ekspor ke CSV/Excel/PDF, atau Backup/Impor JSON & Impor mutasi CSV.',
   },
   {
     id: 'goals',
@@ -156,8 +156,8 @@ const TOUR_STEPS: TourStep[] = [
     id: 'header-menu',
     tab: 'home',
     selector: '[data-tour="header-actions"]',
-    title: 'Pengingat Alarm, Kunci PIN & Akun Saya',
-    desc: 'Ikon "?" untuk panduan, Lonceng untuk Kotak Masuk, pengingat harian, pengingat utang H-1/Hari-H & cek izin Alarm Android, serta Profil untuk Kunci PIN (auto-lock & Lupa PIN) dan Keluar Akun.',
+    title: 'Mode Gelap, Alarm, Biometrik & Akun',
+    desc: 'Ikon Bulan/Matahari untuk Mode Gelap/Pastel, "?" untuk panduan, Lonceng untuk pengingat & Diagnostik Alarm, dan Profil untuk Kunci PIN + Sidik Jari/Biometrik.',
   },
 ];
 

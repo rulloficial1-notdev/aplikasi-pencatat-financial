@@ -11,11 +11,12 @@ import {
   filterTransactionsByPeriod,
   getDebtRemainingAmount,
   maskMoneyDisplay,
+  mergeFinanceSnapshots,
   processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
 } from '../apps/web/src/lib/financeMath.ts';
-import { buildPdfBytes } from '../apps/web/src/lib/exportBuilders.ts';
+import { buildPdfBytes, parseCsvTransactions } from '../apps/web/src/lib/exportBuilders.ts';
 
 test('computeMonthlyBudgetSpend only counts expenses in the target month', () => {
   const txs = [
@@ -179,4 +180,55 @@ test('buildPdfBytes generates a valid PDF 1.4 document with summary and rows', (
   assert.ok(text.endsWith('%%EOF\n'));
   assert.ok(text.includes('Catatanku ID - Laporan Keuangan'));
   assert.ok(text.includes('Kopi Matcha'));
+});
+
+test('parseCsvTransactions parses Indonesian CSV rows and matches wallets', () => {
+  const wallets = [
+    { id: 'bca', name: 'Bank BCA', balance: 1000000, accent: 'sky' },
+    { id: 'gopay', name: 'GoPay', balance: 200000, accent: 'pink' },
+  ];
+  const csv = [
+    'Tanggal,Judul,Tipe,Kategori,Dompet,Nominal (Rp)',
+    '2026-12-12,"Matcha Latte, Ice",Pengeluaran,Jajan,GoPay,28000',
+    '13/12/2026,Gaji Freelance,Pemasukan,Gaji,Bank BCA,1500000',
+    '2026-12-13,Baris Kosong,Pengeluaran,Makan,GoPay,0',
+  ].join('\n');
+  const res = parseCsvTransactions(csv, wallets, 'bca');
+  assert.equal(res.transactions.length, 2);
+  assert.equal(res.skippedRows, 1);
+  assert.equal(res.transactions[0].title, 'Matcha Latte, Ice');
+  assert.equal(res.transactions[0].walletId, 'gopay');
+  assert.equal(res.transactions[0].type, 'expense');
+  assert.equal(res.transactions[1].date, '2026-12-13');
+  assert.equal(res.transactions[1].type, 'income');
+});
+
+test('mergeFinanceSnapshots preserves offline edits across two devices and reconciles balances', () => {
+  const localSnap = {
+    wallets: [{ id: 'bca', name: 'BCA', balance: 80000, accent: 'sky' }],
+    transactions: [
+      { id: 'tx-local', title: 'Bakso', amount: 20000, type: 'expense', category: 'Makan', walletId: 'bca', date: '2026-12-13' },
+    ],
+    budgets: [{ id: 'b1', category: 'Makan', limit: 300000, accent: 'sky' }],
+    goals: [],
+    debts: [],
+    recurring: [],
+    updatedAt: 2000,
+  };
+  const remoteSnap = {
+    wallets: [{ id: 'bca', name: 'BCA', balance: 70000, accent: 'sky' }],
+    transactions: [
+      { id: 'tx-remote', title: 'Kopi', amount: 30000, type: 'expense', category: 'Jajan', walletId: 'bca', date: '2026-12-13' },
+    ],
+    budgets: [],
+    goals: [{ id: 'g1', name: 'Laptop', target: 5000000, current: 100000 }],
+    debts: [],
+    recurring: [],
+    updatedAt: 1500,
+  };
+  const merged = mergeFinanceSnapshots(localSnap, remoteSnap);
+  assert.equal(merged.transactions.length, 2);
+  assert.equal(merged.wallets[0].balance, 50000);
+  assert.equal(merged.budgets.length, 1);
+  assert.equal(merged.goals.length, 1);
 });

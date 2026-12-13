@@ -1,7 +1,36 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
 const PIN_STORAGE_PREFIX = 'catatku_pin_hash_v1_';
+const BIOMETRIC_STORAGE_PREFIX = 'catatku_biometric_enabled_v1_';
+
+export type AppShortcutAction = 'expense' | 'income';
+
+interface CatatankuSecurityPluginInterface {
+  isBiometricAvailable(): Promise<{ available: boolean }>;
+  authenticateBiometric(options?: {
+    title?: string;
+    subtitle?: string;
+    negativeButtonText?: string;
+  }): Promise<{ authenticated: boolean; error?: string }>;
+  consumePendingShortcutAction(): Promise<{ action: AppShortcutAction | null }>;
+  addListener(
+    eventName: 'shortcutAction',
+    listenerFunc: (data: { action?: AppShortcutAction }) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const CatatankuSecurity = registerPlugin<CatatankuSecurityPluginInterface>('CatatankuSecurity');
+
+function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
 
 function getPinStorageKey(userId: string | null): string {
   return `${PIN_STORAGE_PREFIX}${userId || 'guest'}`;
+}
+
+function getBiometricStorageKey(userId: string | null): string {
+  return `${BIOMETRIC_STORAGE_PREFIX}${userId || 'guest'}`;
 }
 
 export async function hashPinCode(pin: string): Promise<string> {
@@ -38,8 +67,89 @@ export async function saveUserPin(userId: string | null, pin: string): Promise<v
 export function clearUserPin(userId: string | null): void {
   try {
     localStorage.removeItem(getPinStorageKey(userId));
+    localStorage.removeItem(getBiometricStorageKey(userId));
   } catch {
     // Ignore
+  }
+}
+
+export function isBiometricEnabled(userId: string | null): boolean {
+  try {
+    return localStorage.getItem(getBiometricStorageKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setBiometricEnabled(userId: string | null, enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(getBiometricStorageKey(userId), '1');
+    } else {
+      localStorage.removeItem(getBiometricStorageKey(userId));
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export async function isNativeBiometricAvailable(): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    const res = await CatatankuSecurity.isBiometricAvailable();
+    return Boolean(res?.available);
+  } catch {
+    return false;
+  }
+}
+
+export async function authenticateWithBiometric(): Promise<{
+  authenticated: boolean;
+  error?: string;
+}> {
+  if (!isNativeAndroid()) {
+    return { authenticated: false, error: 'Biometrik hanya tersedia di aplikasi Android.' };
+  }
+  try {
+    const res = await CatatankuSecurity.authenticateBiometric({
+      title: 'Buka Catatanku ID',
+      subtitle: 'Gunakan sidik jari atau wajah untuk membuka catatan keuanganmu',
+      negativeButtonText: 'Pakai PIN',
+    });
+    return {
+      authenticated: Boolean(res?.authenticated),
+      error: res?.error,
+    };
+  } catch {
+    return { authenticated: false, error: 'Gagal memulai autentikasi biometrik.' };
+  }
+}
+
+export async function consumePendingShortcutAction(): Promise<AppShortcutAction | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await CatatankuSecurity.consumePendingShortcutAction();
+    return res?.action === 'expense' || res?.action === 'income' ? res.action : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listenAppShortcuts(
+  onAction: (action: AppShortcutAction) => void,
+): Promise<() => void> {
+  if (!isNativeAndroid()) return () => {};
+  try {
+    const handle = await CatatankuSecurity.addListener('shortcutAction', (data) => {
+      if (data?.action === 'expense' || data?.action === 'income') {
+        onAction(data.action);
+      }
+    });
+    return () => {
+      handle.remove().catch(() => {});
+    };
+  } catch {
+    return () => {};
   }
 }
 

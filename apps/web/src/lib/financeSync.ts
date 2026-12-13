@@ -109,7 +109,8 @@ export function createEmptyFinanceSnapshot(): UserFinanceSnapshot {
   };
 }
 
-export { applyTransactionToWallets } from './financeMath';
+export { applyTransactionToWallets, mergeFinanceSnapshots } from './financeMath';
+import { mergeFinanceSnapshots } from './financeMath';
 
 export function hasMeaningfulFinanceData(state: UserFinanceSnapshot | null | undefined): boolean {
   if (!state) return false;
@@ -378,9 +379,14 @@ export async function hydrateFinanceSnapshot(
   const bestRemote = pickNewerSnapshot(apiSnap, firestoreSnap);
   const remoteHasRealData = hasMeaningfulFinanceData(bestRemote);
 
-  // Never let an empty/stale local cache overwrite real remote records!
+  // Never let an empty/stale local cache overwrite real remote records,
+  // and merge offline local changes with remote data instead of blind overwrite.
   let winner: UserFinanceSnapshot;
-  if (bestRemote && (remoteHasRealData || bestRemote.updatedAt >= localSnap.updatedAt)) {
+  let mergedConflict = false;
+  if (pendingSync && localHasRealData && bestRemote && remoteHasRealData) {
+    winner = mergeFinanceSnapshots(localSnap, bestRemote);
+    mergedConflict = true;
+  } else if (bestRemote && (remoteHasRealData || bestRemote.updatedAt >= localSnap.updatedAt)) {
     if (localHasRealData && localSnap.updatedAt > bestRemote.updatedAt) {
       winner = localSnap;
     } else {
@@ -394,10 +400,11 @@ export async function hydrateFinanceSnapshot(
 
   saveLocalFinanceSnapshot(userId, winner);
 
-  // Retry locally persisted changes when remote data is empty, older, or unavailable.
+  // Retry locally persisted changes when remote data is empty, older, merged, or unavailable.
   if (
-    (localHasRealData || pendingSync) &&
-    (!bestRemote || winner.updatedAt > bestRemote.updatedAt)
+    mergedConflict ||
+    ((localHasRealData || pendingSync) &&
+      (!bestRemote || winner.updatedAt > bestRemote.updatedAt))
   ) {
     const remoteSynced = await pushFinanceSnapshotToRemote(userId, winner);
     if (remoteSynced) {

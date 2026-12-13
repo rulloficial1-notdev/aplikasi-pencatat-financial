@@ -464,3 +464,129 @@ export function buildPdfBytes(
   }
   return bytes;
 }
+
+function splitDelimitedLine(line: string, delimiter: ',' | ';'): string[] {
+  const cells: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function normalizeImportedDate(raw: string): string {
+  const clean = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.slice(0, 10);
+  const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+function parseAmountCell(raw: string): number {
+  const negative = /-/.test(raw);
+  const digits = raw.replace(/[^0-9]/g, '');
+  const val = parseInt(digits, 10);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  return negative && val === 0 ? 0 : val;
+}
+
+export function parseCsvTransactions(
+  csvText: string,
+  wallets: Wallet[],
+  fallbackWalletId: string,
+): { transactions: Transaction[]; skippedRows: number } {
+  const cleanText = csvText.replace(/^\uFEFF/, '').trim();
+  if (!cleanText) return { transactions: [], skippedRows: 0 };
+  const rawLines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (rawLines.length === 0) return { transactions: [], skippedRows: 0 };
+
+  const firstLine = rawLines[0];
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const semiCount = (firstLine.match(/;/g) || []).length;
+  const delimiter: ',' | ';' = semiCount > commaCount ? ';' : ',';
+
+  const firstCells = splitDelimitedLine(firstLine, delimiter).map((c) => c.toLowerCase());
+  const looksLikeHeader =
+    firstCells.some((c) => c.includes('tanggal') || c.includes('date')) &&
+    firstCells.some((c) => c.includes('nominal') || c.includes('amount') || c.includes('judul'));
+
+  let idxDate = 0;
+  let idxTitle = 1;
+  let idxType = 2;
+  let idxCat = 3;
+  let idxWallet = 4;
+  let idxAmount = 5;
+
+  if (looksLikeHeader) {
+    const findCol = (keys: string[], fallbackIdx: number) => {
+      const found = firstCells.findIndex((h) => keys.some((k) => h.includes(k)));
+      return found >= 0 ? found : fallbackIdx;
+    };
+    idxDate = findCol(['tanggal', 'date'], 0);
+    idxTitle = findCol(['judul', 'title', 'deskripsi', 'catatan'], 1);
+    idxType = findCol(['tipe', 'jenis', 'type'], 2);
+    idxCat = findCol(['kategori', 'category'], 3);
+    idxWallet = findCol(['dompet', 'wallet', 'akun'], 4);
+    idxAmount = findCol(['nominal', 'amount', 'jumlah', 'rp'], 5);
+  }
+
+  const startRow = looksLikeHeader ? 1 : 0;
+  const transactions: Transaction[] = [];
+  let skippedRows = 0;
+  const stamp = Date.now();
+
+  for (let i = startRow; i < rawLines.length; i++) {
+    const cells = splitDelimitedLine(rawLines[i], delimiter);
+    const amount = parseAmountCell(cells[idxAmount] || '');
+    if (amount <= 0) {
+      skippedRows++;
+      continue;
+    }
+
+    const rawType = (cells[idxType] || '').toLowerCase();
+    const type: Transaction['type'] =
+      rawType.includes('masuk') || rawType.includes('income')
+        ? 'income'
+        : rawType.includes('transfer')
+          ? 'transfer'
+          : 'expense';
+
+    const rawWallet = (cells[idxWallet] || '').toLowerCase().trim();
+    const matchedWallet = wallets.find(
+      (w) => w.id.toLowerCase() === rawWallet || w.name.toLowerCase() === rawWallet,
+    );
+
+    const category = (cells[idxCat] || '').trim() || (type === 'income' ? 'Lainnya' : 'Lainnya');
+    const title = (cells[idxTitle] || '').trim() || category;
+
+    transactions.push({
+      id: `t-csv-${stamp}-${i}`,
+      title,
+      amount,
+      type,
+      category,
+      walletId: matchedWallet?.id || fallbackWalletId || wallets[0]?.id || 'tunai',
+      date: normalizeImportedDate(cells[idxDate] || ''),
+      note: 'Diimpor dari CSV',
+    });
+  }
+
+  return { transactions, skippedRows };
+}

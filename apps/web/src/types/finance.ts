@@ -17,6 +17,7 @@ export interface Transaction {
   toWalletId?: string;
   date: string;
   note?: string;
+  receiptImage?: string;
 }
 
 export interface Budget {

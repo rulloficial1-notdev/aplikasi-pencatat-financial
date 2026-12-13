@@ -64,26 +64,26 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          cp /tmp/catatanku-built.apk catatanku-id-v2.0.11.apk
+          cp /tmp/catatanku-built.apk catatanku-id-v2.0.12.apk
           cp /tmp/catatanku-built.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.11
-          name: Catatanku ID v2.0.11
+          tag_name: v2.0.12
+          name: Catatanku ID v2.0.12
           body: |
-            Pembaruan Catatanku ID v2.0.11 [versionCode:13]
-            - Jadwal alarm OS otomatis (suara ding) untuk Utang/Piutang H-1 & Hari-H serta jadwal Transaksi Rutin meski aplikasi ditutup
-            - Diagnostik izin Notifikasi, Exact Alarm (Android 12+), dan Hemat Baterai langsung di Pengaturan Lonceng
-            - Peningkatan keamanan Kunci PIN: tombol Lupa PIN & auto-lock otomatis setelah 45 detik di latar belakang
-            - Filter laporan Rentang Tanggal bebas (Dari-Sampai) & fitur Ekspor PDF (.pdf) siap unduh
+            Pembaruan Catatanku ID v2.0.12 [versionCode:14]
+            - Buka Kunci Biometrik Android (Sidik Jari / Face Unlock) terintegrasi dengan Kunci PIN
+            - App Shortcuts Android (tekan lama ikon Catatanku ID di layar utama untuk Catat Keluar / Catat Masuk)
+            - Lampiran Foto Struk/Nota belanja pada transaksi & fitur Impor Transaksi dari CSV
+            - Mode Gelap (Dark Mode), sinkronisasi anti-konflik multi-device, & Service Worker Web PWA Offline (Network-First)
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.11.apk
+            catatanku-id-v2.0.12.apk
             catatan-id.apk
 
-      - name: Mark v2.0.11 as Latest Release
+      - name: Mark v2.0.12 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.11 --latest
+        run: gh release edit v2.0.12 --latest

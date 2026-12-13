@@ -4,4 +4,8 @@
     <string name="title_activity_main">Catatanku ID</string>
     <string name="package_name">id.catatanku.app</string>
     <string name="custom_url_scheme">id.catatanku.app</string>
+    <string name="shortcut_expense_short">Catat Keluar</string>
+    <string name="shortcut_expense_long">Catat Pengeluaran Baru</string>
+    <string name="shortcut_income_short">Catat Masuk</string>
+    <string name="shortcut_income_long">Catat Pemasukan Baru</string>
 </resources>

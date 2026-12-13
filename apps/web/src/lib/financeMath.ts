@@ -230,6 +230,9 @@ export function validateBackupPayload(raw: unknown): {
       ...(t.toWalletId ? { toWalletId: String(t.toWalletId) } : {}),
       date: String(t.date || new Date().toISOString().slice(0, 10)),
       ...(t.note ? { note: String(t.note) } : {}),
+      ...(typeof t.receiptImage === 'string' && t.receiptImage.startsWith('data:image/')
+        ? { receiptImage: t.receiptImage }
+        : {}),
     }));
 
   const budgets: Budget[] = Array.isArray(data.budgets)
@@ -409,5 +412,55 @@ export function processDueRecurringRules(
     transactions: nextTransactions,
     recurring: nextRules,
     generatedCount,
+  };
+}
+
+export interface FinanceSnapshotData {
+  wallets: Wallet[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  goals: Array<{ id: string; name: string; target: number; current: number }>;
+  debts: DebtItem[];
+  recurring?: RecurringRule[];
+  updatedAt: number;
+}
+
+function mergeListById<T extends { id: string }>(preferred: T[], secondary: T[]): T[] {
+  const seen = new Set(preferred.map((item) => item.id));
+  const extras = secondary.filter((item) => !seen.has(item.id));
+  return [...preferred, ...extras];
+}
+
+/**
+ * Menggabungkan perubahan offline lokal dengan snapshot cloud tanpa menimpa catatan dari perangkat lain.
+ */
+export function mergeFinanceSnapshots(
+  localSnap: FinanceSnapshotData,
+  remoteSnap: FinanceSnapshotData,
+): FinanceSnapshotData {
+  const localIsNewer = localSnap.updatedAt >= remoteSnap.updatedAt;
+  const newer = localIsNewer ? localSnap : remoteSnap;
+  const older = localIsNewer ? remoteSnap : localSnap;
+
+  const newerTxIds = new Set(newer.transactions.map((t) => t.id));
+  const olderOnlyTxs = older.transactions.filter((t) => !newerTxIds.has(t.id));
+
+  let mergedWallets = mergeListById(newer.wallets, older.wallets);
+  for (const extraTx of olderOnlyTxs) {
+    mergedWallets = applyTransactionToWallets(mergedWallets, extraTx, false);
+  }
+
+  const mergedTransactions = [...newer.transactions, ...olderOnlyTxs].sort((a, b) =>
+    (b.date || '').localeCompare(a.date || ''),
+  );
+
+  return {
+    wallets: mergedWallets,
+    transactions: mergedTransactions,
+    budgets: mergeListById(newer.budgets, older.budgets),
+    goals: mergeListById(newer.goals, older.goals),
+    debts: mergeListById(newer.debts, older.debts),
+    recurring: mergeListById(newer.recurring || [], older.recurring || []),
+    updatedAt: Math.max(localSnap.updatedAt, remoteSnap.updatedAt, Date.now()),
   };
 }
