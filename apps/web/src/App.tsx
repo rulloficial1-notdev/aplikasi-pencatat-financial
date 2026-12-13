@@ -1,16 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  Award,
   Bell,
   Briefcase,
   Calculator,
   Camera,
   Check,
+  ChevronDown,
   Coffee,
   Download,
   Eye,
   EyeOff,
   Fingerprint,
+  Flame,
   HelpCircle,
   Home,
   Image as ImageIcon,
@@ -18,6 +21,7 @@ import {
   Megaphone,
   MessageSquarePlus,
   Moon,
+  Palette,
   Pencil,
   PieChart,
   Plus,
@@ -27,11 +31,14 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
+  Tag,
   Target,
   Trash2,
   User as UserIcon,
   Users,
   Utensils,
+  Volume2,
+  VolumeX,
   Wallet as WalletIcon,
   Wrench,
   X,
@@ -47,7 +54,12 @@ import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/aut
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
-import { playCuteClickSound, playDingSound } from './lib/sound';
+import {
+  isSoundMuted,
+  playCuteClickSound,
+  playDingSound,
+  setSoundMuted as persistSoundMuted,
+} from './lib/sound';
 import {
   buildNotificationContent,
   isNativeCapacitor,
@@ -84,28 +96,45 @@ import {
   applyPartialDebtPayment,
   computeMonthlyBudgetSpend,
   computeSplitBill,
+  computeStreakAndBadges,
+  computeUnlockedBalance,
   convertForeignToIdr,
   evaluateQuickCalculator,
   filterTransactions,
   FOREIGN_CURRENCY_RATES,
   getCurrentMonthKey,
   maskMoneyDisplay,
+  parseBankNotificationText,
   processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
   type ForeignCurrencyCode,
+  type ParsedBankDraft,
 } from './lib/financeMath';
 import {
   clearUserPin,
+  consumePendingNativeBankNotifications,
   consumePendingShortcutAction,
   hasPinConfigured,
+  isBankNotificationListenerEnabled,
   isBiometricEnabled,
   isNativeBiometricAvailable,
   listenAppShortcuts,
+  openBankNotificationListenerSettings,
   saveUserPin,
   setBiometricEnabled,
   updateHomeScreenWidget,
 } from './lib/pinLock';
+import {
+  addSharedBookEntry,
+  createSharedBook,
+  getSavedSharedBookId,
+  joinSharedBookByCode,
+  removeSharedBookEntry,
+  setSavedSharedBookId,
+  subscribeSharedBook,
+  type SharedBookDoc,
+} from './lib/sharedBook';
 import { exportTransactionsFile, type ExportFormat } from './lib/exportFiles';
 import { parseCsvTransactions } from './lib/exportBuilders';
 import {
@@ -146,6 +175,7 @@ import { WalletsTab } from './components/WalletsTab';
 import { GoalsTab } from './components/GoalsTab';
 import { PinLockScreen } from './components/PinLockScreen';
 import { RecurringSection } from './components/RecurringSection';
+import { SharedBookModal } from './components/SharedBookModal';
 import {
   formatHariTanggal,
   formatNominalInput,
@@ -162,6 +192,7 @@ import type {
   QuickTemplate,
   RecurringRule,
   SavingsGoal,
+  ThemeAccentPalette,
   Transaction,
   TransactionType,
   Wallet,
@@ -683,6 +714,75 @@ export function App() {
     }
   }, [darkMode]);
 
+  const [themeAccent, setThemeAccent] = useState<ThemeAccentPalette>(() => {
+    try {
+      const saved = localStorage.getItem('catatku_accent_v1');
+      if (saved === 'sakura' || saved === 'matcha' || saved === 'lavender') return saved;
+    } catch {
+      // Ignore
+    }
+    return 'sky';
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute('data-accent', themeAccent);
+    try {
+      localStorage.setItem('catatku_accent_v1', themeAccent);
+    } catch {
+      // Ignore
+    }
+  }, [themeAccent]);
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isSoundMuted());
+  const [streakExpanded, setStreakExpanded] = useState(false);
+  const [sharedBookOpen, setSharedBookOpen] = useState(false);
+  const [sharedBookId, setSharedBookId] = useState<string>('');
+  const [sharedBookDoc, setSharedBookDoc] = useState<SharedBookDoc | null>(null);
+  const [bankDrafts, setBankDrafts] = useState<ParsedBankDraft[]>([]);
+  const [bankListenerEnabled, setBankListenerEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSharedBookId('');
+      setSharedBookDoc(null);
+      return;
+    }
+    setSharedBookId(getSavedSharedBookId(user.uid));
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!sharedBookId || !user) {
+      setSharedBookDoc(null);
+      return;
+    }
+    return subscribeSharedBook(sharedBookId, (docData) => {
+      setSharedBookDoc(docData);
+    });
+  }, [sharedBookId, user]);
+
+  useEffect(() => {
+    if (!isNativeCapacitor() || (!user && !guestMode)) return;
+    const syncBankNotifications = async () => {
+      const enabled = await isBankNotificationListenerEnabled();
+      setBankListenerEnabled(enabled);
+      const rawItems = await consumePendingNativeBankNotifications();
+      if (rawItems.length === 0) return;
+      const parsed = rawItems.flatMap<ParsedBankDraft>((item) => {
+        const d = parseBankNotificationText(item.title, item.body);
+        return d ? [{ ...d, id: item.id }] : [];
+      });
+      if (parsed.length > 0) {
+        setBankDrafts((prev) => [...parsed, ...prev].slice(0, 12));
+      }
+    };
+    void syncBankNotifications();
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void syncBankNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    return () => document.removeEventListener('visibilitychange', onResume);
+  }, [user, guestMode]);
+
   useEffect(() => {
     isNativeBiometricAvailable().then((avail) => setBiometricAvailable(avail));
   }, []);
@@ -772,10 +872,13 @@ export function App() {
   const [newQuickAmount, setNewQuickAmount] = useState('');
   const [newQuickCategory, setNewQuickCategory] = useState('Jajan');
   const [newQuickIcon, setNewQuickIcon] = useState<'coffee' | 'bike' | 'utensils'>('coffee');
+  const [newQuickType, setNewQuickType] = useState<'expense' | 'income'>('expense');
+  const [editingQuickTplId, setEditingQuickTplId] = useState<string | null>(null);
   const [txSearchQuery, setTxSearchQuery] = useState('');
   const [txFilterType, setTxFilterType] = useState<TransactionType | 'all'>('all');
   const [txFilterWallet, setTxFilterWallet] = useState<string>('all');
   const [txFilterMonth, setTxFilterMonth] = useState<string>('all');
+  const [txTagFilter, setTxTagFilter] = useState<string>('all');
   const [txSortMode, setTxSortMode] = useState<'newest' | 'highest' | 'lowest'>('newest');
   const [txSelectMode, setTxSelectMode] = useState(false);
   const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
@@ -1280,6 +1383,8 @@ export function App() {
   const [txCategory, setTxCategory] = useState('Makan');
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [txNote, setTxNote] = useState('');
+  const [txTags, setTxTags] = useState<string[]>([]);
+  const [txTagInput, setTxTagInput] = useState('');
   const [txReceiptImage, setTxReceiptImage] = useState('');
   const [txWalletId, setTxWalletId] = useState(INITIAL_WALLETS[0].id);
   const [txToWalletId, setTxToWalletId] = useState(INITIAL_WALLETS[1].id);
@@ -1291,6 +1396,7 @@ export function App() {
       type: txFilterType,
       walletId: txFilterWallet,
       monthKey: txFilterMonth,
+      tag: txTagFilter,
     });
     if (txSortMode === 'highest') {
       return [...base].sort((a, b) => b.amount - a.amount);
@@ -1299,9 +1405,26 @@ export function App() {
       return [...base].sort((a, b) => a.amount - b.amount);
     }
     return base;
-  }, [transactions, txSearchQuery, txFilterType, txFilterWallet, txFilterMonth, txSortMode]);
+  }, [transactions, txSearchQuery, txFilterType, txFilterWallet, txFilterMonth, txTagFilter, txSortMode]);
 
   const totalBalance = wallets.reduce((acc, w) => acc + w.balance, 0);
+  const { unlockedBalance, lockedBalance, hasLocked: hasLockedWallets } = useMemo(
+    () => computeUnlockedBalance(wallets),
+    [wallets],
+  );
+  const streakSummary = useMemo(
+    () => computeStreakAndBadges(transactions, budgets, goals),
+    [transactions, budgets, goals],
+  );
+  const allTxTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of transactions) {
+      for (const tg of t.tags || []) {
+        if (tg.trim()) set.add(tg.trim());
+      }
+    }
+    return Array.from(set);
+  }, [transactions]);
   const totalIncome = transactions
     .filter((t) => t.type === 'income')
     .reduce((acc, t) => acc + t.amount, 0);
@@ -1427,6 +1550,8 @@ export function App() {
       setTxTitle('');
       setTxAmount('');
       setTxNote('');
+      setTxTags([]);
+      setTxTagInput('');
       setTxReceiptImage('');
       setTxCategory(action === 'income' ? 'Gaji' : 'Makan');
       setTxDate(new Date().toISOString().slice(0, 10));
@@ -1644,6 +1769,8 @@ export function App() {
     setTxCategory(tx.category);
     setTxDate(tx.date);
     setTxNote(tx.note || '');
+    setTxTags(Array.isArray(tx.tags) ? tx.tags : []);
+    setTxTagInput('');
     setTxReceiptImage(tx.receiptImage || '');
     setTxToolPanel('none');
     setSplitEnabled(false);
@@ -1692,7 +1819,7 @@ export function App() {
           await addTransaction({
             title: tpl.title,
             amount: tpl.amount,
-            type: 'expense',
+            type: tpl.type === 'income' ? 'income' : 'expense',
             category: tpl.category,
             walletId: wallets[1]?.id ?? wallets[0].id,
           });
@@ -1726,6 +1853,7 @@ export function App() {
       ...(txType === 'transfer' && txToWalletId ? { toWalletId: txToWalletId } : {}),
       date: txDate,
       ...(txNote.trim() ? { note: txNote.trim() } : {}),
+      ...(txTags.length > 0 ? { tags: txTags } : {}),
       ...(txReceiptImage ? { receiptImage: txReceiptImage } : {}),
     };
 
@@ -1784,6 +1912,8 @@ export function App() {
       setTxTitle('');
       setTxAmount('');
       setTxNote('');
+      setTxTags([]);
+      setTxTagInput('');
       setTxReceiptImage('');
       setTxToolPanel('none');
       setSplitEnabled(false);
@@ -2634,6 +2764,16 @@ export function App() {
                         <h2 className="text-[26px] sm:text-4xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums leading-tight break-words">
                           {maskMoneyDisplay(formatRupiah(totalBalance), hideBalances)}
                         </h2>
+                        {hasLockedWallets && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[#0369A1]">
+                              Harian: {maskMoneyDisplay(formatRupiah(unlockedBalance), hideBalances)}
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF9E6] border border-amber-200 text-amber-900">
+                              🔒 Terkunci: {maskMoneyDisplay(formatRupiah(lockedBalance), hideBalances)}
+                            </span>
+                          </div>
+                        )}
                         <p className="text-[11px] leading-snug text-slate-400 mt-1">
                           Total catatan semua dompetmu (bukan rekening bank asli)
                         </p>
@@ -2809,13 +2949,130 @@ export function App() {
                             {tpl.icon === 'coffee' && <Coffee className="w-3 h-3 shrink-0" />}
                             {tpl.icon === 'bike' && <Bike className="w-3 h-3 shrink-0" />}
                             {tpl.icon === 'utensils' && <Utensils className="w-3 h-3 shrink-0" />}
-                            <span className="truncate">{tpl.title} {formatRupiah(tpl.amount)}</span>
+                            <span className="truncate">
+                              {tpl.title} {tpl.type === 'income' ? '+' : ''}
+                              {formatRupiah(tpl.amount)}
+                            </span>
                           </button>
                         );
                       })}
                       </div>
                     )}
                   </div>
+
+                  {/* Card Streak Harian & Koleksi Lencana Lucu */}
+                  <div className="rounded-3xl bg-white p-4 border-2 border-[#B8E0F6] shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-8 h-8 rounded-2xl bg-[#FFF0F6] border border-[#FFB7D5] flex items-center justify-center shrink-0">
+                          <Flame className="w-4 h-4 text-[#DB2777]" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#1E3A5F] truncate">
+                            Streak {streakSummary.currentStreak} Hari • {streakSummary.badges.filter((b) => b.unlocked).length}/6 Lencana
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            Rekor terbaik: {streakSummary.longestStreak} hari beruntun
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setStreakExpanded((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4FAFF] border border-[#B8E0F6] text-[10.5px] font-bold text-[#0369A1] shrink-0"
+                      >
+                        <Award className="w-3 h-3" />
+                        <span>Lencana</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${streakExpanded ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                    {streakExpanded && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        {streakSummary.badges.map((badge) => (
+                          <div
+                            key={badge.id}
+                            className={`rounded-2xl p-2 border text-[10px] ${
+                              badge.unlocked
+                                ? 'bg-[#FFF9E6] border-amber-300 text-[#1E3A5F]'
+                                : 'bg-slate-50 border-slate-200 text-slate-400 opacity-70'
+                            }`}
+                          >
+                            <p className="font-extrabold truncate">
+                              {badge.unlocked ? '✨ ' : '🔒 '}
+                              {badge.title}
+                            </p>
+                            <p className="text-[9.5px] leading-snug mt-0.5">{badge.description}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card Draf Otomatis Notifikasi Bank / QRIS (Khusus Android) */}
+                  {bankDrafts.length > 0 && (
+                    <div className="rounded-3xl bg-[#FFF9E6] p-4 border-2 border-[#FFB7D5] shadow-sm space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-[#1E3A5F]">
+                          Draf Otomatis Mutasi ({bankDrafts.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setBankDrafts([])}
+                          className="text-[10px] font-bold text-[#DB2777]"
+                        >
+                          Bersihkan
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {bankDrafts.slice(0, 3).map((draft, idx) => (
+                          <div
+                            key={draft.id || idx}
+                            className="flex items-center justify-between gap-2 rounded-2xl bg-white border border-[#FFB7D5] px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold text-[#1E3A5F] truncate">{draft.title}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {draft.channel} • {draft.type === 'income' ? '+' : '-'}
+                                {formatRupiah(draft.amount)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await addTransaction({
+                                      title: draft.title,
+                                      amount: draft.amount,
+                                      type: draft.type,
+                                      category: draft.category,
+                                      walletId: wallets[0]?.id || INITIAL_WALLETS[0].id,
+                                      note: `Auto-draf ${draft.channel}`,
+                                    });
+                                    setBankDrafts((prev) => prev.filter((_, i) => i !== idx));
+                                  } catch (err: unknown) {
+                                    setErrorNotif(
+                                      err instanceof Error ? err.message : 'Gagal menyimpan draf mutasi.',
+                                    );
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-[#1E3A5F] text-white text-[10px] font-extrabold"
+                              >
+                                Catat
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBankDrafts((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1 rounded-full bg-slate-100 text-slate-500"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -2917,6 +3174,24 @@ export function App() {
                           <option value="all">Semua Bulan</option>
                           <option value={currentMonthKey}>Bulan Ini</option>
                         </select>
+                        {allTxTags.length > 0 && (
+                          <select
+                            value={txTagFilter}
+                            onChange={(e) => {
+                              setTxTagFilter(e.target.value);
+                              setTxVisibleCount(15);
+                            }}
+                            aria-label="Filter tag"
+                            className="px-2.5 py-1 rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[11px] font-bold text-[#9D174D]"
+                          >
+                            <option value="all">Semua Tag</option>
+                            {allTxTags.map((tg) => (
+                              <option key={tg} value={tg}>
+                                #{tg}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                     </div>
                   )}
@@ -2941,6 +3216,7 @@ export function App() {
                           setTxFilterType('all');
                           setTxFilterWallet('all');
                           setTxFilterMonth('all');
+                          setTxTagFilter('all');
                         }}
                         className="mt-2 px-3 py-1 rounded-full bg-white border border-[#B8E0F6] text-[11px] font-bold text-[#0369A1]"
                       >
@@ -3092,6 +3368,18 @@ export function App() {
                                   {tx.category} • {formatHariTanggal(tx.date, true)}
                                   {tx.note ? ` • ${tx.note}` : ''}
                                 </p>
+                                {Array.isArray(tx.tags) && tx.tags.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {tx.tags.map((tg) => (
+                                      <span
+                                        key={tg}
+                                        className="px-1.5 py-[1px] rounded-full bg-[#FFF0F6] border border-[#FFB7D5] text-[9px] font-bold text-[#9D174D]"
+                                      >
+                                        #{tg}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -3404,7 +3692,7 @@ export function App() {
           {tab === 'reports' && (
             <ReportsTab
               transactions={transactions}
-              totalBalance={totalBalance}
+              totalBalance={unlockedBalance}
               hideBalances={hideBalances}
               onRequestExport={(format, periodLabel, filteredTx) =>
                 setConfirmAction({
@@ -3438,6 +3726,26 @@ export function App() {
               onAdjustWalletBalance={(w) => {
                 setAdjustWalletTarget(w);
                 setAdjustWalletAmount(w.balance > 0 ? formatNominalInput(String(w.balance)) : '');
+              }}
+              onToggleWalletLock={async (w) => {
+                const current = financeRef.current;
+                const nextLocked = !w.locked;
+                const nextWallets = current.wallets.map((item) =>
+                  item.id === w.id ? { ...item, locked: nextLocked } : item,
+                );
+                await commitFinanceChange({ ...current, wallets: nextWallets });
+                notifyActivityChange(
+                  nextLocked
+                    ? `Dompet "${w.name}" ditandai sebagai Dana Terkunci!`
+                    : `Dompet "${w.name}" kembali menjadi Saldo Harian!`,
+                );
+              }}
+              onOpenSharedBook={() => {
+                if (!user) {
+                  setErrorNotif('Masuk akun dulu untuk memakai Buku Kas Bersama dengan keluarga/pasangan.');
+                  return;
+                }
+                setSharedBookOpen(true);
               }}
               onEditWallet={(w) => {
                 setEditingWalletTarget(w);
@@ -4411,6 +4719,73 @@ export function App() {
               </button>
             )}
 
+            {/* Personalisasi Tema Pastel & Suara Aplikasi */}
+            <div className="rounded-2xl bg-[#F8FCFF] border border-[#B8E0F6] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-[#1E3A5F] inline-flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-[#DB2777]" />
+                  Tema Warna Pastel
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMuted = !soundMuted;
+                    setSoundMuted(nextMuted);
+                    persistSoundMuted(nextMuted);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                    soundMuted
+                      ? 'bg-slate-100 border-slate-300 text-slate-500'
+                      : 'bg-[#FFF0F6] border-[#FFB7D5] text-[#9D174D]'
+                  }`}
+                >
+                  {soundMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                  {soundMuted ? 'Suara Bisu' : 'Suara Aktif'}
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: 'sky', label: 'Sky' },
+                    { id: 'sakura', label: 'Sakura' },
+                    { id: 'matcha', label: 'Matcha' },
+                    { id: 'lavender', label: 'Lavender' },
+                  ] as const
+                ).map((pal) => (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    onClick={() => setThemeAccent(pal.id)}
+                    className={`py-1.5 rounded-xl text-[10.5px] font-bold border transition ${
+                      themeAccent === pal.id
+                        ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                        : 'bg-white text-[#1E3A5F] border-[#B8E0F6]'
+                    }`}
+                  >
+                    {pal.label}
+                  </button>
+                ))}
+              </div>
+              {isNativeCapacitor() && (
+                <button
+                  type="button"
+                  onClick={() => void openBankNotificationListenerSettings()}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-amber-50 border border-[#FFB7D5] text-[10.5px] font-bold text-[#1E3A5F] flex items-center justify-between"
+                >
+                  <span>Pendeteksi Notifikasi Bank / QRIS</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                      bankListenerEnabled
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-[#FFF0F6] text-[#9D174D]'
+                    }`}
+                  >
+                    {bankListenerEnabled ? 'AKTIF' : 'ATUR IZIN'}
+                  </span>
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={startInteractiveTour}
@@ -4894,18 +5269,38 @@ export function App() {
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#1E3A5F] truncate">{tpl.title}</p>
                     <p className="text-[11px] text-slate-400">
-                      {tpl.category} • {formatRupiah(tpl.amount)}
+                      {tpl.type === 'income' ? 'Pemasukan' : 'Pengeluaran'} • {tpl.category} •{' '}
+                      {formatRupiah(tpl.amount)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      persistQuickTemplates(quickTemplates.filter((item) => item.id !== tpl.id))
-                    }
-                    className="p-1.5 rounded-xl bg-[#FFF0F6] text-[#DB2777] border border-[#FFB7D5]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingQuickTplId(tpl.id);
+                        setNewQuickTitle(tpl.title);
+                        setNewQuickAmount(formatNominalInput(String(tpl.amount)));
+                        setNewQuickCategory(tpl.category);
+                        setNewQuickIcon(tpl.icon);
+                        setNewQuickType(tpl.type === 'income' ? 'income' : 'expense');
+                      }}
+                      className="p-1.5 rounded-xl bg-[#EBF5FF] text-[#0369A1] border border-[#B8E0F6]"
+                      title="Ubah pintasan"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        persistQuickTemplates(quickTemplates.filter((item) => item.id !== tpl.id));
+                        if (editingQuickTplId === tpl.id) setEditingQuickTplId(null);
+                      }}
+                      className="p-1.5 rounded-xl bg-[#FFF0F6] text-[#DB2777] border border-[#FFB7D5]"
+                      title="Hapus pintasan"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -4918,20 +5313,74 @@ export function App() {
                   setErrorNotif('Lengkapi nama dan nominal pintasan ya!');
                   return;
                 }
-                const next: QuickTemplate = {
-                  id: 'q-' + Date.now(),
-                  title: newQuickTitle.trim(),
-                  amount: amt,
-                  category: newQuickCategory.trim() || 'Jajan',
-                  icon: newQuickIcon,
-                };
-                persistQuickTemplates([...quickTemplates, next]);
+                if (editingQuickTplId) {
+                  persistQuickTemplates(
+                    quickTemplates.map((item) =>
+                      item.id === editingQuickTplId
+                        ? {
+                            ...item,
+                            title: newQuickTitle.trim(),
+                            amount: amt,
+                            category: newQuickCategory.trim() || 'Jajan',
+                            icon: newQuickIcon,
+                            type: newQuickType,
+                          }
+                        : item,
+                    ),
+                  );
+                } else {
+                  const next: QuickTemplate = {
+                    id: 'q-' + Date.now(),
+                    title: newQuickTitle.trim(),
+                    amount: amt,
+                    category: newQuickCategory.trim() || 'Jajan',
+                    icon: newQuickIcon,
+                    type: newQuickType,
+                  };
+                  persistQuickTemplates([...quickTemplates, next]);
+                }
+                setEditingQuickTplId(null);
                 setNewQuickTitle('');
                 setNewQuickAmount('');
               }}
               className="space-y-2.5 pt-3 border-t border-slate-100"
             >
-              <p className="text-xs font-bold text-[#1E3A5F]">Tambah Pintasan Baru</p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-[#1E3A5F]">
+                  {editingQuickTplId ? 'Ubah Pintasan' : 'Tambah Pintasan Baru'}
+                </p>
+                {editingQuickTplId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingQuickTplId(null);
+                      setNewQuickTitle('');
+                      setNewQuickAmount('');
+                    }}
+                    className="text-[10px] font-bold text-[#DB2777]"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['expense', 'income'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setNewQuickType(t)}
+                    className={`py-1.5 rounded-xl text-[11px] font-bold border ${
+                      newQuickType === t
+                        ? t === 'expense'
+                          ? 'bg-[#FFF0F6] border-[#DB2777] text-[#9D174D]'
+                          : 'bg-[#EBF5FF] border-[#0369A1] text-[#0369A1]'
+                        : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {t === 'expense' ? 'Pengeluaran' : 'Pemasukan'}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 placeholder="Nama (misal: Es Matcha)"
@@ -4982,7 +5431,7 @@ export function App() {
                 type="submit"
                 className="w-full py-2.5 rounded-2xl bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs border-b-2 border-pink-400"
               >
-                + Tambah Pintasan
+                {editingQuickTplId ? 'Simpan Perubahan' : '+ Tambah Pintasan'}
               </button>
             </form>
           </div>
@@ -6120,6 +6569,74 @@ export function App() {
               />
             </div>
 
+            {/* Tag / Label Warna */}
+            {!tourPreviewTxModal && (
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3 text-[#DB2777]" />
+                  <span>Tag / Label (Opsional)</span>
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  {['keluarga', 'kantor', 'liburan', 'wajib', 'hobi'].map((preset) => {
+                    const active = txTags.includes(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setTxTags((prev) =>
+                            active ? prev.filter((t) => t !== preset) : [...prev, preset].slice(0, 6),
+                          )
+                        }
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${
+                          active
+                            ? 'bg-[#DB2777] text-white border-[#DB2777]'
+                            : 'bg-[#FFF0F6] text-[#9D174D] border-[#FFB7D5]'
+                        }`}
+                      >
+                        #{preset}
+                      </button>
+                    );
+                  })}
+                  {txTags
+                    .filter((t) => !['keluarga', 'kantor', 'liburan', 'wajib', 'hobi'].includes(t))
+                    .map((customTg) => (
+                      <button
+                        key={customTg}
+                        type="button"
+                        onClick={() => setTxTags((prev) => prev.filter((t) => t !== customTg))}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#DB2777] text-white border-[#DB2777]"
+                      >
+                        #{customTg} ×
+                      </button>
+                    ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="#tagkustom..."
+                    value={txTagInput}
+                    onChange={(e) => setTxTagInput(e.target.value)}
+                    className="flex-1 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-[#1E3A5F]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = txTagInput.trim().replace(/^#/, '').slice(0, 20);
+                      if (!clean) return;
+                      if (!txTags.includes(clean)) {
+                        setTxTags((prev) => [...prev, clean].slice(0, 6));
+                      }
+                      setTxTagInput('');
+                    }}
+                    className="px-2.5 py-1 rounded-xl bg-[#FFF0F6] border border-[#FFB7D5] text-[10.5px] font-bold text-[#9D174D]"
+                  >
+                    + Tag
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Lampiran Foto Struk / Nota */}
             {!tourPreviewTxModal && (
             <div className="space-y-1.5">
@@ -6261,6 +6778,57 @@ export function App() {
           saving={isSavingRecord}
           onApplySingle={handleReceiptScanSingle}
           onApplySplit={handleReceiptScanSplit}
+        />
+      )}
+
+      {user && (
+        <SharedBookModal
+          open={sharedBookOpen}
+          onClose={() => setSharedBookOpen(false)}
+          book={sharedBookDoc}
+          userId={user.uid}
+          userName={profileName || user.displayName || 'Anggota'}
+          onCreateBook={async (name) => {
+            const created = await createSharedBook({
+              name,
+              uid: user.uid,
+              displayName: profileName || user.displayName || 'Anggota',
+            });
+            setSavedSharedBookId(user.uid, created.id);
+            setSharedBookId(created.id);
+            setSaveNotif(`Buku kas "${created.name}" dibuat! Kode: ${created.id}`);
+          }}
+          onJoinBook={async (code) => {
+            const joined = await joinSharedBookByCode({
+              code,
+              uid: user.uid,
+              displayName: profileName || user.displayName || 'Anggota',
+            });
+            setSavedSharedBookId(user.uid, joined.id);
+            setSharedBookId(joined.id);
+            setSaveNotif(`Berhasil gabung buku kas "${joined.name}"!`);
+          }}
+          onLeaveBook={() => {
+            setSavedSharedBookId(user.uid, '');
+            setSharedBookId('');
+            setSharedBookDoc(null);
+          }}
+          onAddEntry={async (payload) => {
+            if (!sharedBookDoc) return;
+            await addSharedBookEntry(sharedBookDoc, {
+              id: 'sb-' + Date.now(),
+              ...payload,
+              date: new Date().toISOString().slice(0, 10),
+              authorName: profileName || user.displayName || 'Anggota',
+              authorUid: user.uid,
+            });
+          }}
+          onDeleteEntry={async (entryId) => {
+            if (!sharedBookDoc) return;
+            await removeSharedBookEntry(sharedBookDoc, entryId);
+          }}
+          onNotify={(msg) => setSaveNotif(msg)}
+          onError={(msg) => setErrorNotif(msg)}
         />
       )}
 

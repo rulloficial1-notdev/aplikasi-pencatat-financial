@@ -4,10 +4,14 @@ import {
   advanceRecurringDate,
   applyPartialDebtPayment,
   applyTransactionToWallets,
+  computeDailyCalendarMap,
   computeMonthlyBudgetSpend,
   computeMonthlyCashflowSeries,
   computeMonthlyInsights,
+  computeSavingsRate,
   computeSplitBill,
+  computeStreakAndBadges,
+  computeUnlockedBalance,
   convertForeignToIdr,
   evaluateQuickCalculator,
   filterTransactions,
@@ -16,6 +20,7 @@ import {
   getDebtRemainingAmount,
   maskMoneyDisplay,
   mergeFinanceSnapshots,
+  parseBankNotificationText,
   processDueRecurringRules,
   resolveNotificationRoute,
   validateBackupPayload,
@@ -462,4 +467,76 @@ test('summarizeReceiptItems keeps qty and trims long lists', () => {
   assert.equal(summarizeReceiptItems([]), '');
   assert.equal(summarizeReceiptItems(many.slice(0, 2)), 'Item 1 \u00d72, Item 2');
   assert.ok(summarizeReceiptItems(many).endsWith('+2 lainnya'));
+});
+
+test('computeUnlockedBalance, computeSavingsRate, and computeDailyCalendarMap work accurately', () => {
+  const wallets = [
+    { id: 'w1', name: 'Harian', balance: 200000, accent: 'sky' },
+    { id: 'w2', name: 'Darurat', balance: 1000000, accent: 'pink', locked: true },
+  ];
+  assert.deepEqual(computeUnlockedBalance(wallets), {
+    unlockedBalance: 200000,
+    lockedBalance: 1000000,
+    hasLocked: true,
+  });
+
+  assert.equal(computeSavingsRate(1000000, 250000), 75);
+  assert.equal(computeSavingsRate(0, 100000), null);
+
+  const cal = computeDailyCalendarMap(
+    [
+      { id: 't1', title: 'Gaji', amount: 1000000, type: 'income', category: 'Gaji', walletId: 'w1', date: '2026-12-01', tags: ['kerja'] },
+      { id: 't2', title: 'Kopi', amount: 25000, type: 'expense', category: 'Jajan', walletId: 'w1', date: '2026-12-01', tags: ['hobi'] },
+    ],
+    '2026-12',
+  );
+  assert.deepEqual(cal['2026-12-01'], {
+    date: '2026-12-01',
+    income: 1000000,
+    expense: 25000,
+    count: 2,
+  });
+});
+
+test('computeStreakAndBadges calculates daily streak and badge unlock flags', () => {
+  const txs = [
+    { id: '1', title: 'A', amount: 10000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-12-11', tags: ['wajib'] },
+    { id: '2', title: 'B', amount: 10000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-12-12' },
+    { id: '3', title: 'C', amount: 10000, type: 'expense', category: 'Makan', walletId: 'w1', date: '2026-12-13' },
+  ];
+  const streak = computeStreakAndBadges(
+    txs,
+    [{ id: 'b1', category: 'Makan', limit: 100000, accent: 'sky' }],
+    [{ id: 'g1', name: 'Sepatu', target: 100000, current: 100000 }],
+    '2026-12-13',
+  );
+  assert.equal(streak.currentStreak, 3);
+  assert.equal(streak.longestStreak, 3);
+  assert.equal(streak.badges.find((b) => b.id === 'streak-3')?.unlocked, true);
+  assert.equal(streak.badges.find((b) => b.id === 'budget-guardian')?.unlocked, true);
+  assert.equal(streak.badges.find((b) => b.id === 'goal-achiever')?.unlocked, true);
+  assert.equal(filterTransactions(txs, { tag: 'wajib' }).length, 1);
+});
+
+test('parseBankNotificationText parses Indonesian QRIS/bank alerts and ignores OTP/promo', () => {
+  const qris = parseBankNotificationText(
+    'GoPay',
+    'Pembayaran QRIS di Kopi Kenangan sebesar Rp 28.000 berhasil.',
+  );
+  assert.ok(qris);
+  assert.equal(qris.amount, 28000);
+  assert.equal(qris.type, 'expense');
+
+  const income = parseBankNotificationText(
+    'BCA Mobile',
+    'Transfer masuk sebesar Rp 500.000 berhasil ke rekening Anda.',
+  );
+  assert.ok(income);
+  assert.equal(income.amount, 500000);
+  assert.equal(income.type, 'income');
+
+  assert.equal(
+    parseBankNotificationText('BRI', 'Jangan berikan kode OTP 123456 senilai Rp 100.000 ke siapapun'),
+    null,
+  );
 });

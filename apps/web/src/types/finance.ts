@@ -1,10 +1,13 @@
 export type TransactionType = 'income' | 'expense' | 'transfer';
 
+export type ThemeAccentPalette = 'sky' | 'sakura' | 'matcha' | 'lavender';
+
 export interface Wallet {
   id: string;
   name: string;
   balance: number;
   accent: 'sky' | 'pink' | 'slate';
+  locked?: boolean;
 }
 
 export interface Transaction {
@@ -17,6 +20,7 @@ export interface Transaction {
   toWalletId?: string;
   date: string;
   note?: string;
+  tags?: string[];
   receiptImage?: string;
 }
 
@@ -62,6 +66,7 @@ export interface QuickTemplate {
   amount: number;
   category: string;
   icon: 'coffee' | 'bike' | 'utensils';
+  type?: 'expense' | 'income';
 }
 
 export interface CustomCategoriesConfig {

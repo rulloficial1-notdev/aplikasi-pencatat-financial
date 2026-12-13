@@ -3,14 +3,17 @@ import {
   Calendar,
   Download,
   FileJson,
+  Tag,
   TrendingDown,
   TrendingUp,
   Upload,
 } from 'lucide-react';
 import { formatRupiah } from '../data/initialData';
 import {
+  computeDailyCalendarMap,
   computeMonthlyCashflowSeries,
   computeMonthlyInsights,
+  computeSavingsRate,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
   getCurrentMonthKey,
@@ -46,14 +49,32 @@ export function ReportsTab({
   const [customMonth, setCustomMonth] = useState<string>(() => getCurrentMonthKey());
   const [rangeStart, setRangeStart] = useState<string>(() => `${getCurrentMonthKey()}-01`);
   const [rangeEnd, setRangeEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [tagFilter, setTagFilter] = useState<string>('all');
+  const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+
+  const availableTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const tx of transactions) {
+      for (const t of tx.tags || []) {
+        if (t.trim()) set.add(t.trim());
+      }
+    }
+    return Array.from(set);
+  }, [transactions]);
 
   const activeMonthKey = useMemo(() => {
     if (periodMode === 'this_month') return getCurrentMonthKey();
     if (periodMode === 'last_month') return getPreviousMonthKey();
     if (periodMode === 'custom') return customMonth || getCurrentMonthKey();
     return 'all' as const;
+  }, [periodMode, customMonth]);
+
+  const calendarMonthKey = useMemo(() => {
+    if (periodMode === 'last_month') return getPreviousMonthKey();
+    if (periodMode === 'custom' && /^\d{4}-\d{2}$/.test(customMonth)) return customMonth;
+    return getCurrentMonthKey();
   }, [periodMode, customMonth]);
 
   const periodLabel = useMemo(() => {
@@ -65,11 +86,13 @@ export function ReportsTab({
   }, [periodMode, customMonth, rangeStart, rangeEnd]);
 
   const filteredTx = useMemo(() => {
-    if (periodMode === 'range') {
-      return filterTransactionsByDateRange(transactions, rangeStart, rangeEnd);
-    }
-    return filterTransactionsByPeriod(transactions, activeMonthKey);
-  }, [transactions, periodMode, activeMonthKey, rangeStart, rangeEnd]);
+    const base =
+      periodMode === 'range'
+        ? filterTransactionsByDateRange(transactions, rangeStart, rangeEnd)
+        : filterTransactionsByPeriod(transactions, activeMonthKey);
+    if (tagFilter === 'all') return base;
+    return base.filter((t) => (t.tags || []).some((tg) => tg.toLowerCase() === tagFilter.toLowerCase()));
+  }, [transactions, periodMode, activeMonthKey, rangeStart, rangeEnd, tagFilter]);
 
   const periodIncome = useMemo(
     () => filteredTx.filter((t) => t.type === 'income').reduce((a, c) => a + c.amount, 0),
@@ -84,6 +107,31 @@ export function ReportsTab({
   const insights = useMemo(
     () => computeMonthlyInsights(transactions, totalBalance),
     [transactions, totalBalance],
+  );
+  const savingsRate = useMemo(
+    () => computeSavingsRate(periodIncome, periodExpense),
+    [periodIncome, periodExpense],
+  );
+  const calendarMap = useMemo(
+    () => computeDailyCalendarMap(transactions, calendarMonthKey),
+    [transactions, calendarMonthKey],
+  );
+  const calendarDays = useMemo(() => {
+    const [yy, mm] = calendarMonthKey.split('-').map((n) => parseInt(n, 10));
+    if (!yy || !mm) return { leadingEmpty: 0, days: [] as string[] };
+    const firstWeekday = new Date(yy, mm - 1, 1).getDay();
+    const totalDays = new Date(yy, mm, 0).getDate();
+    const days = Array.from({ length: totalDays }, (_, idx) =>
+      `${calendarMonthKey}-${String(idx + 1).padStart(2, '0')}`,
+    );
+    return { leadingEmpty: firstWeekday, days };
+  }, [calendarMonthKey]);
+  const selectedDayTransactions = useMemo(
+    () =>
+      selectedCalDate
+        ? transactions.filter((t) => (t.date || '').slice(0, 10) === selectedCalDate)
+        : [],
+    [transactions, selectedCalDate],
   );
   const maxCashflowVal = useMemo(
     () => Math.max(1, ...cashflowSeries.flatMap((m) => [m.income, m.expense])),
@@ -200,6 +248,40 @@ export function ReportsTab({
           )}
         </div>
 
+        {availableTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-400">
+              <Tag className="w-3 h-3" />
+              Tag:
+            </span>
+            <button
+              type="button"
+              onClick={() => setTagFilter('all')}
+              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                tagFilter === 'all'
+                  ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                  : 'bg-[#F8FCFF] text-[#0369A1] border-[#B8E0F6]'
+              }`}
+            >
+              Semua Tag
+            </button>
+            {availableTags.map((tg) => (
+              <button
+                key={tg}
+                type="button"
+                onClick={() => setTagFilter(tg)}
+                className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                  tagFilter === tg
+                    ? 'bg-[#DB2777] text-white border-[#DB2777]'
+                    : 'bg-[#FFF0F6] text-[#9D174D] border-[#FFB7D5]'
+                }`}
+              >
+                #{tg}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
           <div className="relative p-4 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6] overflow-hidden">
             <div className="flex items-center gap-1 text-xs font-semibold text-[#0369A1]">
@@ -223,11 +305,17 @@ export function ReportsTab({
         </div>
       </div>
 
-      <div className="flex items-center justify-between p-4 rounded-2xl bg-[#FFF9E6] border border-amber-200/80">
+      <div className="flex items-center justify-between p-4 rounded-2xl bg-[#FFF9E6] border border-amber-200/80 gap-3">
         <div>
           <p className="text-xs font-semibold text-amber-900/70">Selisih Bersih ({periodLabel})</p>
           <p className="text-xl font-extrabold text-[#1E3A5F] mt-1 tabular-nums">
             {maskMoneyDisplay(formatRupiah(periodIncome - periodExpense), hideBalances)}
+          </p>
+          <p className="text-[11px] font-bold text-[#0369A1] mt-1">
+            Rasio Tabungan:{' '}
+            {savingsRate === null
+              ? 'Belum ada pemasukan'
+              : `${savingsRate}% dari pemasukan tersimpan`}
           </p>
         </div>
         <CatQuestionNotebookSvg />
@@ -366,6 +454,111 @@ export function ReportsTab({
                 );
               })}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Backup & Restore JSON */}
+      <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="font-bold text-[#1E3A5F] text-sm">
+            Kalender Keuangan ({calendarMonthKey})
+          </h4>
+          <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-200 border border-emerald-400" />
+              Hemat
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-pink-200 border border-pink-400" />
+              Boros
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400">
+          {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => (
+            <span key={d}>{d}</span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {Array.from({ length: calendarDays.leadingEmpty }).map((_, i) => (
+            <div key={`empty-${i}`} className="h-10 rounded-xl" />
+          ))}
+          {calendarDays.days.map((dayIso) => {
+            const info = calendarMap[dayIso];
+            const exp = info?.expense || 0;
+            const inc = info?.income || 0;
+            const dayNum = Number(dayIso.slice(-2));
+            const selected = selectedCalDate === dayIso;
+            const tone =
+              exp >= 150_000
+                ? 'bg-[#FFF0F6] border-[#FFB7D5] text-[#9D174D]'
+                : exp > 0
+                  ? 'bg-[#FFF9E6] border-amber-200 text-amber-900'
+                  : inc > 0
+                    ? 'bg-[#EBF5FF] border-[#B8E0F6] text-[#0369A1]'
+                    : 'bg-[#F8FCFF] border-slate-100 text-slate-500';
+            return (
+              <button
+                key={dayIso}
+                type="button"
+                onClick={() => setSelectedCalDate((prev) => (prev === dayIso ? null : dayIso))}
+                className={`h-10 rounded-xl border flex flex-col items-center justify-center leading-tight transition ${tone} ${
+                  selected ? 'ring-2 ring-[#1E3A5F]' : ''
+                }`}
+              >
+                <span className="text-[11px] font-extrabold">{dayNum}</span>
+                {info && (
+                  <span className="text-[8px] font-bold truncate max-w-[92%]">
+                    {exp > 0 ? `-${Math.round(exp / 1000)}rb` : `+${Math.round(inc / 1000)}rb`}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {selectedCalDate && (
+          <div className="rounded-2xl bg-[#F8FCFF] border-2 border-[#B8E0F6] p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-extrabold text-[#1E3A5F]">
+                Catatan Tanggal {selectedCalDate} ({selectedDayTransactions.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedCalDate(null)}
+                className="text-[10px] font-bold text-[#0369A1]"
+              >
+                Tutup
+              </button>
+            </div>
+            {selectedDayTransactions.length === 0 ? (
+              <p className="text-[11px] text-emerald-700 font-semibold">
+                Hari No-Spend! Tidak ada pengeluaran di tanggal ini 🎉
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {selectedDayTransactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between text-[11px] bg-white rounded-xl px-2.5 py-1.5 border border-[#B8E0F6]/60"
+                  >
+                    <span className="font-semibold text-[#1E3A5F] truncate pr-2">
+                      {tx.title} ({tx.category})
+                    </span>
+                    <span
+                      className={`font-extrabold tabular-nums shrink-0 ${
+                        tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {maskMoneyDisplay(
+                        `${tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}${formatRupiah(tx.amount)}`,
+                        hideBalances,
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

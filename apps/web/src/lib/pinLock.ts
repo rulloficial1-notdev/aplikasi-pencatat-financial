@@ -18,6 +18,9 @@ interface CatatankuSecurityPluginInterface {
     todaySummaryText: string;
   }): Promise<{ updated: boolean }>;
   recognizeReceiptText(options: { image: string }): Promise<{ text: string }>;
+  isBankListenerEnabled(): Promise<{ enabled: boolean }>;
+  openBankListenerSettings(): Promise<{ opened: boolean }>;
+  consumePendingBankDrafts(): Promise<{ itemsJson: string }>;
   addListener(
     eventName: 'shortcutAction',
     listenerFunc: (data: { action?: AppShortcutAction }) => void,
@@ -163,6 +166,44 @@ export async function recognizeReceiptTextNative(base64Jpeg: string): Promise<st
     return typeof res?.text === 'string' ? res.text : null;
   } catch {
     return null;
+  }
+}
+
+export async function isBankNotificationListenerEnabled(): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    const res = await CatatankuSecurity.isBankListenerEnabled();
+    return Boolean(res?.enabled);
+  } catch {
+    return false;
+  }
+}
+
+export async function openBankNotificationListenerSettings(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await CatatankuSecurity.openBankListenerSettings();
+  } catch {
+    // Ignore
+  }
+}
+
+export interface NativeBankNotificationItem {
+  id: string;
+  title: string;
+  body: string;
+  pkg?: string;
+  ts?: number;
+}
+
+export async function consumePendingNativeBankNotifications(): Promise<NativeBankNotificationItem[]> {
+  if (!isNativeAndroid()) return [];
+  try {
+    const res = await CatatankuSecurity.consumePendingBankDrafts();
+    const parsed = JSON.parse(res?.itemsJson || '[]');
+    return Array.isArray(parsed) ? (parsed as NativeBankNotificationItem[]) : [];
+  } catch {
+    return [];
   }
 }
 

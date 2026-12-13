@@ -414,3 +414,45 @@ html.theme-dark input::placeholder,
 html.theme-dark textarea::placeholder {
   color: var(--dm-ink-subtle) !important;
 }
+
+/* =====================================================================
+ * Pastel Accent Palettes (Sky default, Sakura Pink, Matcha Mint, Lavender)
+ * ===================================================================== */
+html[data-accent="sakura"]:not(.theme-dark) .bg-\[\#eef7fc\] {
+  background-color: #fff3f8 !important;
+}
+html[data-accent="sakura"]:not(.theme-dark) .border-\[\#B8E0F6\] {
+  border-color: #fbcfe8 !important;
+}
+html[data-accent="sakura"].theme-dark {
+  --dm-canvas: #180d18;
+  --dm-nav: #231222;
+  --dm-card: #271728;
+  --dm-surface: #331e35;
+}
+
+html[data-accent="matcha"]:not(.theme-dark) .bg-\[\#eef7fc\] {
+  background-color: #effaf3 !important;
+}
+html[data-accent="matcha"]:not(.theme-dark) .border-\[\#B8E0F6\] {
+  border-color: #a7f3d0 !important;
+}
+html[data-accent="matcha"].theme-dark {
+  --dm-canvas: #091713;
+  --dm-nav: #0f221b;
+  --dm-card: #132c22;
+  --dm-surface: #19392c;
+}
+
+html[data-accent="lavender"]:not(.theme-dark) .bg-\[\#eef7fc\] {
+  background-color: #f5f3ff !important;
+}
+html[data-accent="lavender"]:not(.theme-dark) .border-\[\#B8E0F6\] {
+  border-color: #ddd6fe !important;
+}
+html[data-accent="lavender"].theme-dark {
+  --dm-canvas: #120f24;
+  --dm-nav: #191530;
+  --dm-card: #201b3d;
+  --dm-surface: #2a244f;
+}

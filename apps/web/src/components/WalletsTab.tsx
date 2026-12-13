@@ -1,4 +1,4 @@
-import { Banknote, CreditCard, Pencil, Plus, Smartphone, Trash2 } from 'lucide-react';
+import { Banknote, CreditCard, Lock, Pencil, Plus, Smartphone, Trash2, Unlock, Users } from 'lucide-react';
 import { formatRupiah } from '../data/initialData';
 import { maskMoneyDisplay } from '../lib/financeMath';
 import type { Wallet } from '../types/finance';
@@ -11,6 +11,8 @@ interface WalletsTabProps {
   onAdjustWalletBalance: (wallet: Wallet) => void;
   onEditWallet: (wallet: Wallet) => void;
   onDeleteWallet: (wallet: Wallet) => void;
+  onToggleWalletLock?: (wallet: Wallet) => void;
+  onOpenSharedBook?: () => void;
 }
 
 export function WalletsTab({
@@ -21,6 +23,8 @@ export function WalletsTab({
   onAdjustWalletBalance,
   onEditWallet,
   onDeleteWallet,
+  onToggleWalletLock,
+  onOpenSharedBook,
 }: WalletsTabProps) {
   return (
     <section
@@ -38,14 +42,26 @@ export function WalletsTab({
             {wallets.length} Dompet
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onAddWallet}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400 whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Tambah Dompet
-        </button>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {onOpenSharedBook && (
+            <button
+              type="button"
+              onClick={onOpenSharedBook}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EBF5FF] hover:bg-sky-100 text-[#0369A1] border border-[#B8E0F6] font-bold text-xs transition whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3.5 h-3.5" />
+              Buku Bersama
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onAddWallet}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-pink-300 hover:bg-pink-400 text-white font-bold text-xs transition border-b-2 border-pink-400 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Tambah Dompet
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 relative z-10">
@@ -95,6 +111,20 @@ export function WalletsTab({
               <p className="text-base sm:text-xl font-extrabold text-[#1E3A5F] mt-3 tabular-nums break-words">
                 {maskMoneyDisplay(formatRupiah(w.balance), hideBalances)}
               </p>
+              {onToggleWalletLock && (
+                <button
+                  type="button"
+                  onClick={() => onToggleWalletLock(w)}
+                  className={`mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+                    w.locked
+                      ? 'bg-amber-100/90 border-amber-300 text-amber-900'
+                      : 'bg-white/80 border-[#B8E0F6] text-[#0369A1]'
+                  }`}
+                >
+                  {w.locked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                  {w.locked ? 'Dana Terkunci' : 'Saldo Harian'}
+                </button>
+              )}
               <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-white/70">
                 <button
                   type="button"

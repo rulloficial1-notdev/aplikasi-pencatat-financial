@@ -1,6 +1,24 @@
 let audioCtx: AudioContext | null = null;
+const SOUND_MUTED_KEY = 'catatku_sound_muted_v1';
+
+export function isSoundMuted(): boolean {
+  try {
+    return localStorage.getItem(SOUND_MUTED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setSoundMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(SOUND_MUTED_KEY, muted ? 'true' : 'false');
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 export function playCuteClickSound() {
+  if (isSoundMuted()) return;
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
@@ -31,6 +49,7 @@ export function playCuteClickSound() {
 }
 
 export function playDingSound(volume = 0.85): void {
+  if (isSoundMuted()) return;
   try {
     const audio = new Audio('/sounds/ding-notifikasi.mp3');
     audio.volume = Math.max(0.1, Math.min(1.0, volume));

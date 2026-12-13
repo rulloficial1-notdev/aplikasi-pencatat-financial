@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, Pause, Pencil, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { CalendarClock, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { formatNominalInput, formatRupiah, parseNominal } from '../data/initialData';
 import type {
   CustomCategoriesConfig,
@@ -49,6 +49,16 @@ export function RecurringSection({
   const [frequency, setFrequency] = useState<RecurringFrequency>('monthly');
   const [nextRunDate, setNextRunDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
+  const [ruleSearch, setRuleSearch] = useState('');
+
+  const qRule = ruleSearch.trim().toLowerCase();
+  const filteredRules = rules.filter(
+    (r) =>
+      !qRule ||
+      r.title.toLowerCase().includes(qRule) ||
+      r.category.toLowerCase().includes(qRule) ||
+      (r.note || '').toLowerCase().includes(qRule),
+  );
 
   const openCreate = () => {
     setEditingRule(null);
@@ -103,6 +113,19 @@ export function RecurringSection({
           </button>
         </div>
 
+        {rules.length > 0 && (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cari jadwal rutin..."
+              value={ruleSearch}
+              onChange={(e) => setRuleSearch(e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 rounded-2xl bg-[#F8FCFF] border border-[#B8E0F6] text-xs text-[#1E3A5F]"
+            />
+          </div>
+        )}
+
         {rules.length === 0 ? (
           <div className="text-center py-3 px-2 rounded-2xl bg-[#F8FCFF] border border-dashed border-[#B8E0F6]">
             <p className="text-xs font-semibold text-slate-600">Belum ada jadwal rutin.</p>
@@ -112,7 +135,7 @@ export function RecurringSection({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {rules.map((rule) => {
+            {filteredRules.map((rule) => {
               const walletName = wallets.find((w) => w.id === rule.walletId)?.name || 'Dompet';
               return (
                 <div

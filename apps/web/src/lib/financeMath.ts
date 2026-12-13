@@ -145,9 +145,11 @@ export function filterTransactions(
     type?: TransactionType | 'all';
     walletId?: string | 'all';
     monthKey?: string | 'all';
+    tag?: string | 'all';
   },
 ): Transaction[] {
   const q = (criteria.query || '').trim().toLowerCase();
+  const targetTag = (criteria.tag || '').trim().toLowerCase();
   return transactions.filter((tx) => {
     if (criteria.type && criteria.type !== 'all' && tx.type !== criteria.type) return false;
     if (
@@ -161,8 +163,12 @@ export function filterTransactions(
     if (criteria.monthKey && criteria.monthKey !== 'all' && getMonthKey(tx.date) !== criteria.monthKey) {
       return false;
     }
+    if (targetTag && targetTag !== 'all') {
+      const txTags = (tx.tags || []).map((t) => t.toLowerCase());
+      if (!txTags.includes(targetTag)) return false;
+    }
     if (q) {
-      const hay = `${tx.title} ${tx.category} ${tx.note || ''}`.toLowerCase();
+      const hay = `${tx.title} ${tx.category} ${tx.note || ''} ${(tx.tags || []).join(' ')}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -210,6 +216,7 @@ export function validateBackupPayload(raw: unknown): {
       name: w.name.trim() || 'Dompet',
       balance: Number.isFinite(Number(w.balance)) ? Number(w.balance) : 0,
       accent: w.accent === 'pink' || w.accent === 'slate' ? w.accent : 'sky',
+      ...(w.locked ? { locked: true } : {}),
     }));
 
   if (wallets.length === 0) return null;
@@ -234,6 +241,14 @@ export function validateBackupPayload(raw: unknown): {
       ...(t.toWalletId ? { toWalletId: String(t.toWalletId) } : {}),
       date: String(t.date || new Date().toISOString().slice(0, 10)),
       ...(t.note ? { note: String(t.note) } : {}),
+      ...(Array.isArray(t.tags)
+        ? {
+            tags: t.tags
+              .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+              .map((tag) => tag.trim().replace(/^#/, '').slice(0, 24))
+              .slice(0, 6),
+          }
+        : {}),
       ...(typeof t.receiptImage === 'string' && t.receiptImage.startsWith('data:image/')
         ? { receiptImage: t.receiptImage }
         : {}),
@@ -774,4 +789,254 @@ export function evaluateQuickCalculator(expression: string): number | null {
   const res = parseExpression();
   if (res === null || pos !== cleaned.length || !Number.isFinite(res) || res < 0) return null;
   return Math.round(res);
+}
+
+/**
+ * Menghitung saldo dompet harian yang tidak terkunci; bila semua terkunci, kembalikan total semua saldo.
+ */
+export function computeUnlockedBalance(wallets: Wallet[]): {
+  unlockedBalance: number;
+  lockedBalance: number;
+  hasLocked: boolean;
+} {
+  let unlockedBalance = 0;
+  let lockedBalance = 0;
+  let hasLocked = false;
+  for (const w of wallets) {
+    if (w.locked) {
+      hasLocked = true;
+      lockedBalance += w.balance;
+    } else {
+      unlockedBalance += w.balance;
+    }
+  }
+  return {
+    unlockedBalance: hasLocked ? unlockedBalance : lockedBalance + unlockedBalance,
+    lockedBalance,
+    hasLocked,
+  };
+}
+
+/**
+ * Menghitung persentase tabungan bersih dari pemasukan dan pengeluaran periode.
+ */
+export function computeSavingsRate(income: number, expense: number): number | null {
+  if (!Number.isFinite(income) || income <= 0) return null;
+  return Math.round(((income - Math.max(0, expense)) / income) * 100);
+}
+
+export interface DailyCalendarSummary {
+  date: string;
+  income: number;
+  expense: number;
+  count: number;
+}
+
+/**
+ * Ringkasan pemasukan & pengeluaran per tanggal dalam 1 bulan (YYYY-MM) untuk Kalender Keuangan.
+ */
+export function computeDailyCalendarMap(
+  transactions: Transaction[],
+  monthKey: string,
+): Record<string, DailyCalendarSummary> {
+  const out: Record<string, DailyCalendarSummary> = {};
+  for (const tx of transactions) {
+    if (getMonthKey(tx.date) !== monthKey) continue;
+    const dayKey = tx.date.slice(0, 10);
+    if (!out[dayKey]) {
+      out[dayKey] = { date: dayKey, income: 0, expense: 0, count: 0 };
+    }
+    out[dayKey].count += 1;
+    if (tx.type === 'income') out[dayKey].income += tx.amount;
+    else if (tx.type === 'expense') out[dayKey].expense += tx.amount;
+  }
+  return out;
+}
+
+export interface KawaiiBadgeItem {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface StreakAndBadgeSummary {
+  currentStreak: number;
+  longestStreak: number;
+  activeDaysCount: number;
+  badges: KawaiiBadgeItem[];
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Menghitung streak harian pencatatan dan daftar lencana kawaii yang sudah terbuka.
+ */
+export function computeStreakAndBadges(
+  transactions: Transaction[],
+  budgets: Budget[],
+  goals: SavingsGoal[],
+  todayIso = new Date().toISOString().slice(0, 10),
+): StreakAndBadgeSummary {
+  const uniqueDays = Array.from(
+    new Set(
+      transactions
+        .map((t) => (typeof t.date === 'string' ? t.date.slice(0, 10) : ''))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+    ),
+  ).sort();
+  const daySet = new Set(uniqueDays);
+
+  let currentStreak = 0;
+  let cursor = daySet.has(todayIso) ? todayIso : shiftIsoDate(todayIso, -1);
+  if (daySet.has(cursor)) {
+    while (daySet.has(cursor)) {
+      currentStreak += 1;
+      cursor = shiftIsoDate(cursor, -1);
+    }
+  }
+
+  let longestStreak = 0;
+  let run = 0;
+  let prevDay = '';
+  for (const d of uniqueDays) {
+    if (prevDay && shiftIsoDate(prevDay, 1) === d) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > longestStreak) longestStreak = run;
+    prevDay = d;
+  }
+
+  const currentMonth = todayIso.slice(0, 7);
+  const allBudgetsSafe =
+    budgets.length > 0 &&
+    budgets.every((b) => computeMonthlyBudgetSpend(transactions, b.category, currentMonth) <= b.limit);
+  const hasGoalCompleted = goals.some((g) => g.target > 0 && g.current >= g.target);
+
+  const badges: KawaiiBadgeItem[] = [
+    {
+      id: 'first-note',
+      title: 'Langkah Pertama',
+      description: 'Mencatat minimal 1 transaksi',
+      unlocked: transactions.length >= 1,
+    },
+    {
+      id: 'streak-3',
+      title: 'Kucing Rajin 3 Hari',
+      description: 'Mencatat 3 hari berturut-turut',
+      unlocked: longestStreak >= 3,
+    },
+    {
+      id: 'streak-7',
+      title: 'Master Streak 7 Hari',
+      description: 'Mencatat 7 hari tanpa putus',
+      unlocked: longestStreak >= 7,
+    },
+    {
+      id: 'budget-guardian',
+      title: 'Penjaga Anggaran',
+      description: 'Semua anggaran bulan ini aman',
+      unlocked: allBudgetsSafe,
+    },
+    {
+      id: 'goal-achiever',
+      title: 'Target Tercapai!',
+      description: 'Minimal 1 target tabungan 100%',
+      unlocked: hasGoalCompleted,
+    },
+    {
+      id: 'collector-25',
+      title: 'Kolektor 25 Catatan',
+      description: 'Sudah menyimpan 25+ transaksi',
+      unlocked: transactions.length >= 25,
+    },
+  ];
+
+  return {
+    currentStreak,
+    longestStreak,
+    activeDaysCount: uniqueDays.length,
+    badges,
+  };
+}
+
+export interface ParsedBankDraft {
+  id?: string;
+  title: string;
+  amount: number;
+  type: 'expense' | 'income';
+  category: string;
+  channel: string;
+  rawText: string;
+}
+
+/**
+ * Mengurai teks notifikasi mutasi bank / e-wallet / QRIS Indonesia menjadi draf transaksi otomatis.
+ */
+export function parseBankNotificationText(title: string, body: string): ParsedBankDraft | null {
+  const combined = `${title} ${body}`.replace(/\s+/g, ' ').trim();
+  if (!combined) return null;
+  if (/(otp|kode rahasia|pin |verifikasi|promo|diskon|cashback s\.d|voucher)/i.test(combined)) {
+    return null;
+  }
+
+  const amountMatches = combined.match(/(?:rp\.?|idr)\s*([\d.,]{3,18})/i);
+  if (!amountMatches) return null;
+  const rawNum = amountMatches[1]
+    .replace(/\./g, '')
+    .replace(/,(\d{2})$/, '')
+    .replace(/,/g, '');
+  const amount = Math.round(Number(rawNum));
+  if (!Number.isFinite(amount) || amount < 500 || amount > 500_000_000) return null;
+
+  const isIncome =
+    /(dana masuk|uang masuk|transfer masuk|menerima|top up berhasil ke saldo|credited|kredit rekening|masuk sebesar)/i.test(
+      combined,
+    );
+  const isExpense =
+    /(pembayaran|bayar|qris|debit|keluar|berhasil transfer ke|trx di|transaksi di|belanja di|pemakaian)/i.test(
+      combined,
+    );
+  if (!isIncome && !isExpense) return null;
+
+  const type: 'income' | 'expense' = isIncome && !/(pembayaran qris|bayar di)/i.test(combined) ? 'income' : 'expense';
+  const channelMatch = /(qris|gopay|ovo|dana|shopeepay|bca|bri|mandiri|bni|seabank|jago|bsi)/i.exec(combined);
+  const channel = channelMatch ? channelMatch[1].toUpperCase() : 'Bank/QRIS';
+
+  const merchantMatch =
+    /(?:di|ke|merchant|dari)\s+([A-Za-z0-9 .&'/-]{3,35}?)(?:\s+(?:sebesar|senilai|rp|idr|pada|berhasil|$))/i.exec(
+      combined,
+    );
+  const cleanMerchant = merchantMatch ? merchantMatch[1].trim() : '';
+
+  const draftTitle = cleanMerchant
+    ? `${type === 'income' ? 'Masuk' : 'Bayar'} ${cleanMerchant} (${channel})`
+    : `${type === 'income' ? 'Dana Masuk' : 'Transaksi'} ${channel}`;
+
+  const category =
+    type === 'income'
+      ? 'Lainnya'
+      : /(kopi|starbucks|chatime|mixue|kenangan)/i.test(combined)
+        ? 'Jajan'
+        : /(grab|gojek|pertamina|spbu|parkir|tol)/i.test(combined)
+          ? 'Transport'
+          : /(indo|alfa|mart|resto|warung|makan|food)/i.test(combined)
+            ? 'Makan'
+            : 'Keperluan';
+
+  return {
+    title: draftTitle.slice(0, 60),
+    amount,
+    type,
+    category,
+    channel,
+    rawText: combined.slice(0, 140),
+  };
 }

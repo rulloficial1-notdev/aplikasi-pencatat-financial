@@ -265,4 +265,25 @@ public class CatatankuSecurityPlugin extends Plugin {
             }
         });
     }
+
+    @PluginMethod
+    public void isBankListenerEnabled(PluginCall call) {
+        call.resolve(new JSObject().put("enabled", CatatankuNotificationListener.isEnabled(getContext())));
+    }
+
+    @PluginMethod
+    public void openBankListenerSettings(PluginCall call) {
+        try {
+            CatatankuNotificationListener.openSettings(getContext());
+            call.resolve(new JSObject().put("opened", true));
+        } catch (Exception e) {
+            call.resolve(new JSObject().put("opened", false));
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingBankDrafts(PluginCall call) {
+        String rawJson = CatatankuNotificationListener.consumeDraftsJson(getContext());
+        call.resolve(new JSObject().put("itemsJson", rawJson));
+    }
 }
