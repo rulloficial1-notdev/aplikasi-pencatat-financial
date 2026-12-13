@@ -15,12 +15,23 @@ import {
 
 export type NotificationSoundMode = 'custom_audio' | 'tts' | 'standard';
 export type ReminderPeriod = 'pagi' | 'siang' | 'sore' | 'tes';
+export type ActivityNotificationKind =
+  | 'transaction'
+  | 'wallet'
+  | 'budget'
+  | 'goal'
+  | 'debt'
+  | 'recurring'
+  | 'export'
+  | 'security'
+  | 'inbox';
 
 export interface NotificationPreferences {
   soundMode: NotificationSoundMode;
   ttsEnabled: boolean;
   ttsRate: number;
   ttsVolume: number;
+  activityNotificationsEnabled: boolean;
   morningEnabled: boolean;
   morningTime: string;
   afternoonEnabled: boolean;
@@ -70,6 +81,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   ttsEnabled: false,
   ttsRate: 1.0,
   ttsVolume: 1.0,
+  activityNotificationsEnabled: true,
   morningEnabled: true,
   morningTime: '07:00',
   afternoonEnabled: true,
@@ -136,6 +148,10 @@ export function loadNotificationPreferences(): NotificationPreferences {
       ...parsed,
       soundMode: resolvedMode,
       ttsEnabled: resolvedTtsEnabled,
+      activityNotificationsEnabled:
+        typeof parsed.activityNotificationsEnabled === 'boolean'
+          ? parsed.activityNotificationsEnabled
+          : DEFAULT_NOTIFICATION_PREFS.activityNotificationsEnabled,
       ttsRate:
         typeof parsed.ttsRate === 'number' && Number.isFinite(parsed.ttsRate)
           ? Math.max(0.7, Math.min(1.4, parsed.ttsRate))
@@ -920,46 +936,109 @@ export async function listenForegroundMessages(
   });
 }
 
-export async function triggerInboxDeviceNotification(title: string, body: string): Promise<void> {
+const ACTIVITY_ID_BASE: Record<ActivityNotificationKind, number> = {
+  transaction: 3000,
+  wallet: 3500,
+  budget: 4000,
+  goal: 4500,
+  debt: 5000,
+  recurring: 5500,
+  export: 6000,
+  security: 6500,
+  inbox: 9000,
+};
+
+let activitySeqCounter = 0;
+
+async function scheduleDingDeviceNotification(
+  title: string,
+  body: string,
+  options?: {
+    kind?: ActivityNotificationKind;
+    summaryText?: string;
+    playWebFallbackAudio?: boolean;
+  },
+): Promise<{ nativeScheduled: boolean }> {
   const cleanTitle = title.trim() || 'Catatanku ID';
-  const cleanBody = body.trim() || 'Ada pesan baru di Kotak Masuk kamu.';
+  const cleanBody = body.trim() || 'Ada aktivitas baru di Catatanku ID.';
+  const kind = options?.kind ?? 'transaction';
 
   if (isNativeCapacitor()) {
     try {
       const perm = await LocalNotifications.checkPermissions();
-      if (perm.display !== 'granted') return;
+      if (perm.display !== 'granted') {
+        return { nativeScheduled: false };
+      }
       await ensureAndroidChannels();
+      activitySeqCounter = (activitySeqCounter + 1) % 450;
+      const notifId = ACTIVITY_ID_BASE[kind] + activitySeqCounter;
       await LocalNotifications.schedule({
         notifications: [
           {
-            id: 9000 + (Math.floor(Date.now() / 1000) % 900),
+            id: notifId,
             title: cleanTitle,
             body: cleanBody,
             largeBody: cleanBody,
+            summaryText: options?.summaryText || 'Aktivitas Catatanku ID',
             channelId: CHANNEL_DING_SOUND,
             sound: 'ding_notifikasi.mp3',
             smallIcon: NOTIFICATION_SMALL_ICON,
             iconColor: NOTIFICATION_ICON_COLOR,
-            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
+            schedule: { at: new Date(Date.now() + 200), allowWhileIdle: true },
           },
         ],
       });
+      return { nativeScheduled: true };
     } catch {
-      // Abaikan jika perangkat membatasi notifikasi lokal
+      return { nativeScheduled: false };
     }
-    return;
   }
 
   if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
     try {
       new Notification(cleanTitle, {
         body: cleanBody,
-        icon: '/cat-mascot.png',
+        icon: '/app-icon.svg',
+        tag: `catatanku-${kind}-${Date.now()}`,
         silent: true,
       });
     } catch {
       // Abaikan jika browser memblokir Notification constructor
     }
   }
-  await playAudioDataUrl(BUNDLED_DING_SOUND_URL, 0.9, 1.0);
+  if (options?.playWebFallbackAudio) {
+    await playAudioDataUrl(BUNDLED_DING_SOUND_URL, 0.9, 1.0);
+  }
+  return { nativeScheduled: false };
+}
+
+export async function triggerActivityDeviceNotification(
+  title: string,
+  body: string,
+  options?: {
+    kind?: ActivityNotificationKind;
+    summaryText?: string;
+    enabled?: boolean;
+  },
+): Promise<{ nativeScheduled: boolean }> {
+  if (options?.enabled === false) {
+    return { nativeScheduled: false };
+  }
+  return scheduleDingDeviceNotification(title, body, {
+    kind: options?.kind ?? 'transaction',
+    summaryText: options?.summaryText,
+    playWebFallbackAudio: false,
+  });
+}
+
+export async function triggerInboxDeviceNotification(title: string, body: string): Promise<void> {
+  await scheduleDingDeviceNotification(
+    title.trim() || 'Catatanku ID',
+    body.trim() || 'Ada pesan baru di Kotak Masuk kamu.',
+    {
+      kind: 'inbox',
+      summaryText: 'Kotak Masuk Catatanku ID',
+      playWebFallbackAudio: true,
+    },
+  );
 }

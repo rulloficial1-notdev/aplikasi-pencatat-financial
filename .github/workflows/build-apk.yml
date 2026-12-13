@@ -64,24 +64,25 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          cp /tmp/catatanku-built.apk catatanku-id-v2.0.9.apk
+          cp /tmp/catatanku-built.apk catatanku-id-v2.0.10.apk
           cp /tmp/catatanku-built.apk catatan-id.apk
 
       - name: Update Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.9
-          name: Catatanku ID v2.0.9
+          tag_name: v2.0.10
+          name: Catatanku ID v2.0.10
           body: |
-            Pembaruan Catatanku ID v2.0.9 [versionCode:11]
-            - Pembaruan Tur Panduan interaktif 14 langkah lengkap mencakup Transaksi Berulang, Cari & Filter Transaksi, Mode Privasi Saldo, Kunci PIN, Filter Periode Laporan, Backup JSON, dan Edit/Hapus Dompet/Target/Utang
-            - Menyamakan tampilan & fitur terbaru antara Website dan aplikasi APK Android (termasuk suara ding transaksi & sound pengingat terpisah)
+            Pembaruan Catatanku ID v2.0.10 [versionCode:12]
+            - Notifikasi di luar aplikasi (bilah notifikasi HP & browser) bersuara "ding" untuk setiap transaksi, perubahan dompet, target tabungan, utang/piutang, transaksi berulang, ekspor CSV/Excel/JSON, dan keamanan PIN
+            - Peringatan otomatis di luar aplikasi saat Anggaran mencapai >= 80% atau melebihi 100%, saat Target Tabungan tercapai 100%, dan pengingat Utang/Piutang jatuh tempo 1x/hari
+            - Opsi kontrol "Notifikasi Aktivitas di Luar Aplikasi" di menu Lonceng; pengingat harian (Pagi/Siang/Sore) tetap mempertahankan sound_notifikasi.mp3
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.9.apk
+            catatanku-id-v2.0.10.apk
             catatan-id.apk
 
-      - name: Mark v2.0.9 as Latest Release
+      - name: Mark v2.0.10 as Latest Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.9 --latest
+        run: gh release edit v2.0.10 --latest

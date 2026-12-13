@@ -5,11 +5,12 @@ import { CatAvatarSvg, CatCheckmarkSvg } from './PastelIllustrations';
 
 interface SuccessPopupProps {
   message: string;
+  playSound?: boolean;
   onUndo?: () => void;
   onClose: () => void;
 }
 
-export function SuccessPopup({ message, onUndo, onClose }: SuccessPopupProps) {
+export function SuccessPopup({ message, playSound = true, onUndo, onClose }: SuccessPopupProps) {
   const duration = onUndo ? 5000 : 4000;
   const [closing, setClosing] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -28,8 +29,10 @@ export function SuccessPopup({ message, onUndo, onClose }: SuccessPopupProps) {
   useEffect(() => {
     setRemaining(duration);
     setClosing(false);
-    playDingSound();
-  }, [message, duration]);
+    if (playSound) {
+      playDingSound();
+    }
+  }, [message, duration, playSound]);
 
   useEffect(() => {
     if (paused || closing) return;

@@ -36,9 +36,10 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { auth } from './lib/firebase';
-import { playCuteClickSound } from './lib/sound';
+import { playCuteClickSound, playDingSound } from './lib/sound';
 import {
   buildNotificationContent,
+  isNativeCapacitor,
   listenForegroundMessages,
   loadNotificationPreferences,
   requestNotificationPermission,
@@ -46,7 +47,9 @@ import {
   scheduleDailyLocalNotifications,
   sendTestNotification,
   syncAdminNotificationConfig,
+  triggerActivityDeviceNotification,
   triggerInboxDeviceNotification,
+  type ActivityNotificationKind,
   type FinancialSummarySnapshot,
   type NotificationPreferences,
 } from './lib/notifications';
@@ -451,7 +454,12 @@ export function App() {
             debts: nextState.debts,
             recurring: nextState.recurring,
           }).catch(() => {});
-          setSaveNotif(`${processed.generatedCount} transaksi rutin otomatis dicatat!`);
+          notifyActivityChange(
+            `${processed.generatedCount} transaksi rutin otomatis dicatat!`,
+            'Transaksi Rutin Tercatat',
+            `${processed.generatedCount} transaksi berulang otomatis dicatat ke dompetmu.`,
+            'recurring',
+          );
           return;
         }
       }
@@ -892,8 +900,54 @@ export function App() {
     onConfirm: () => void;
   } | null>(null);
   const [saveNotif, setSaveNotif] = useState<string | null>(null);
+  const [playPopupDing, setPlayPopupDing] = useState(true);
   const [errorNotif, setErrorNotif] = useState<string | null>(null);
   const [undoTx, setUndoTx] = useState<Transaction | null>(null);
+
+  const notifyActivityChange = useCallback(
+    (
+      toastMsg: string,
+      deviceTitle?: string,
+      deviceBody?: string,
+      kind: ActivityNotificationKind = 'transaction',
+    ) => {
+      const willTryNative =
+        isNativeCapacitor() && notifPrefsRef.current.activityNotificationsEnabled;
+      setPlayPopupDing(!willTryNative);
+      setSaveNotif(toastMsg);
+      if (deviceTitle && deviceBody) {
+        void triggerActivityDeviceNotification(deviceTitle, deviceBody, {
+          kind,
+          enabled: notifPrefsRef.current.activityNotificationsEnabled,
+        }).then(({ nativeScheduled }) => {
+          if (willTryNative && !nativeScheduled) {
+            playDingSound();
+          }
+        });
+      }
+    },
+    [],
+  );
+
+  // Pengingat 1x sehari di luar aplikasi jika ada utang/piutang jatuh tempo
+  useEffect(() => {
+    if (!authReady || (!user && !guestMode)) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const overdue = debts.filter((d) => !d.paid && d.dueDate && d.dueDate <= todayIso);
+    if (overdue.length === 0) return;
+    const key = `catatku_overdue_notified_day_v1_${user?.uid ?? 'guest'}`;
+    try {
+      if (localStorage.getItem(key) === todayIso) return;
+      localStorage.setItem(key, todayIso);
+    } catch {
+      return;
+    }
+    void triggerActivityDeviceNotification(
+      'Pengingat Utang / Piutang Jatuh Tempo',
+      `Ada ${overdue.length} catatan utang/piutang yang jatuh tempo. Cek tab Target & Utang ya!`,
+      { kind: 'debt', enabled: notifPrefsRef.current.activityNotificationsEnabled },
+    );
+  }, [authReady, user, guestMode, debts]);
 
   useEffect(() => {
     if (!user && !guestMode) return;
@@ -1017,6 +1071,33 @@ export function App() {
     void scheduleDailyLocalNotifications(financialSnapshot, notifPrefs, false);
   }, [user, guestMode, financialSnapshot, notifPrefs]);
 
+  function notifyBudgetAlertIfCrossed(
+    tx: Transaction,
+    prevTransactions: Transaction[],
+    nextTransactions: Transaction[],
+    budgetsList: typeof INITIAL_BUDGETS,
+  ) {
+    if (tx.type !== 'expense' || !tx.date.startsWith(currentMonthKey)) return;
+    const budget = budgetsList.find((b) => b.category === tx.category);
+    if (!budget || budget.limit <= 0) return;
+    const prevSpent = computeMonthlyBudgetSpend(prevTransactions, tx.category, currentMonthKey);
+    const nextSpent = computeMonthlyBudgetSpend(nextTransactions, tx.category, currentMonthKey);
+    if (prevSpent <= budget.limit && nextSpent > budget.limit) {
+      void triggerActivityDeviceNotification(
+        `Anggaran ${tx.category} Melebihi Batas!`,
+        `Pengeluaran ${tx.category} bulan ini ${formatRupiah(nextSpent)} (batas ${formatRupiah(budget.limit)}).`,
+        { kind: 'budget', enabled: notifPrefsRef.current.activityNotificationsEnabled },
+      );
+    } else if (prevSpent < budget.limit * 0.8 && nextSpent >= budget.limit * 0.8) {
+      const pct = Math.round((nextSpent / budget.limit) * 100);
+      void triggerActivityDeviceNotification(
+        `Anggaran ${tx.category} Terpakai ${pct}%`,
+        `Pengeluaran ${tx.category} sudah ${formatRupiah(nextSpent)} dari batas ${formatRupiah(budget.limit)}.`,
+        { kind: 'budget', enabled: notifPrefsRef.current.activityNotificationsEnabled },
+      );
+    }
+  }
+
   async function addTransaction(newTx: Omit<Transaction, 'id' | 'date'> & { date?: string }) {
     const tx: Transaction = {
       ...newTx,
@@ -1034,6 +1115,18 @@ export function App() {
       },
       () => apiClient.createTransaction(tx),
     );
+    const walletName = nextWallets.find((w) => w.id === tx.walletId)?.name || 'Dompet';
+    const nextTotal = nextWallets.reduce((acc, w) => acc + w.balance, 0);
+    const typeLabel =
+      tx.type === 'income' ? 'Pemasukan' : tx.type === 'transfer' ? 'Transfer' : 'Pengeluaran';
+    const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
+    notifyActivityChange(
+      'Transaksi berhasil disimpan!',
+      `${typeLabel} Tercatat: ${tx.title}`,
+      `${sign}${formatRupiah(tx.amount)} (${walletName}) • Sisa saldo total: ${formatRupiah(nextTotal)}`,
+      'transaction',
+    );
+    notifyBudgetAlertIfCrossed(tx, current.transactions, nextTransactions, current.budgets);
   }
 
   async function updateTransaction(txId: string, updatedFields: Omit<Transaction, 'id'>) {
@@ -1054,6 +1147,14 @@ export function App() {
       },
       () => apiClient.updateTransaction(txId, nextTx),
     );
+    const walletName = nextWallets.find((w) => w.id === nextTx.walletId)?.name || 'Dompet';
+    notifyActivityChange(
+      'Perubahan transaksi berhasil disimpan!',
+      `Transaksi Diperbarui: ${nextTx.title}`,
+      `Nominal menjadi ${formatRupiah(nextTx.amount)} (${walletName}).`,
+      'transaction',
+    );
+    notifyBudgetAlertIfCrossed(nextTx, current.transactions, nextTransactions, current.budgets);
   }
 
   function handleOpenEditTx(tx: Transaction) {
@@ -1086,7 +1187,6 @@ export function App() {
             category: tpl.category,
             walletId: wallets[1]?.id ?? wallets[0].id,
           });
-          setSaveNotif('Transaksi berhasil disimpan!');
         } catch (err: unknown) {
           setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi.');
         }
@@ -1122,10 +1222,8 @@ export function App() {
     try {
       if (editingTxId) {
         await updateTransaction(editingTxId, payload);
-        setSaveNotif('Perubahan transaksi berhasil disimpan!');
       } else {
         await addTransaction(payload);
-        setSaveNotif('Transaksi berhasil disimpan!');
       }
       setEditingTxId(null);
       setTxTitle('');
@@ -1150,7 +1248,17 @@ export function App() {
         },
         () => apiClient.deleteTransaction(tx.id),
       );
+      const willTryNative =
+        isNativeCapacitor() && notifPrefsRef.current.activityNotificationsEnabled;
+      setPlayPopupDing(!willTryNative);
       setUndoTx(tx);
+      void triggerActivityDeviceNotification(
+        `Transaksi Dihapus: ${tx.title}`,
+        `Nominal ${formatRupiah(tx.amount)} dihapus dan saldo dompet disesuaikan.`,
+        { kind: 'transaction', enabled: notifPrefsRef.current.activityNotificationsEnabled },
+      ).then(({ nativeScheduled }) => {
+        if (willTryNative && !nativeScheduled) playDingSound();
+      });
     } catch (err: unknown) {
       setErrorNotif(err instanceof Error ? err.message : 'Gagal menghapus transaksi dari server.');
     }
@@ -1172,7 +1280,12 @@ export function App() {
         () => apiClient.createTransaction(restoreTx),
       );
       setUndoTx(null);
-      setSaveNotif('Transaksi berhasil dipulihkan!');
+      notifyActivityChange(
+        'Transaksi berhasil dipulihkan!',
+        `Transaksi Dipulihkan: ${restoreTx.title}`,
+        `${formatRupiah(restoreTx.amount)} dikembalikan ke catatanmu.`,
+        'transaction',
+      );
     } catch (err: unknown) {
       setErrorNotif(err instanceof Error ? err.message : 'Gagal memulihkan transaksi.');
     }
@@ -1182,7 +1295,13 @@ export function App() {
     const res = await exportTransactionsFile(targetTransactions, wallets, format);
     if (res.ok) {
       const label = format === 'xlsx' ? 'Excel (.xlsx)' : 'CSV (.csv)';
-      setSaveNotif(`Laporan ${label} tersimpan di ${res.displayPath || res.fileName}`);
+      const loc = res.displayPath || res.fileName;
+      notifyActivityChange(
+        `Laporan ${label} tersimpan di ${loc}`,
+        `Ekspor ${label} Selesai`,
+        `${targetTransactions.length} catatan tersimpan di ${loc}.`,
+        'export',
+      );
     } else {
       setErrorNotif(res.error || 'Gagal mengekspor laporan.');
     }
@@ -1200,12 +1319,18 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `catatanku-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const fileName = `catatanku-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setSaveNotif('Cadangan data (.json) berhasil diunduh!');
+    notifyActivityChange(
+      'Cadangan data (.json) berhasil diunduh!',
+      'Backup Data JSON Selesai',
+      `File ${fileName} berhasil diunduh.`,
+      'export',
+    );
   }
 
   async function handleImportBackupJson(file: File) {
@@ -1224,7 +1349,12 @@ export function App() {
           setConfirmAction(null);
           try {
             await commitFinanceChange(parsed);
-            setSaveNotif('Data berhasil dipulihkan dari file backup JSON!');
+            notifyActivityChange(
+              'Data berhasil dipulihkan dari file backup JSON!',
+              'Pulihkan Backup Selesai',
+              `${parsed.wallets.length} dompet & ${parsed.transactions.length} transaksi berhasil dipulihkan.`,
+              'export',
+            );
           } catch (err: unknown) {
             setErrorNotif(err instanceof Error ? err.message : 'Gagal memulihkan data.');
           }
@@ -2220,7 +2350,12 @@ export function App() {
                                         ...current,
                                         budgets: current.budgets.filter((item) => item.id !== b.id),
                                       });
-                                      setSaveNotif(`Anggaran ${b.category} dihapus.`);
+                                      notifyActivityChange(
+                                        `Anggaran ${b.category} dihapus.`,
+                                        'Anggaran Dihapus',
+                                        `Batas anggaran untuk ${b.category} dihapus.`,
+                                        'budget',
+                                      );
                                     },
                                   })
                                 }
@@ -2275,14 +2410,22 @@ export function App() {
                         transactions: processed.transactions,
                         recurring: processed.recurring,
                       });
-                      setSaveNotif(
+                      notifyActivityChange(
                         processed.generatedCount > 0
                           ? `Jadwal rutin disimpan & ${processed.generatedCount} transaksi langsung dicatat!`
                           : 'Jadwal transaksi berulang disimpan!',
+                        'Jadwal Transaksi Berulang',
+                        `${rule.title} (${formatRupiah(rule.amount)}) dijadwalkan.`,
+                        'recurring',
                       );
                     } else {
                       await commitFinanceChange({ ...current, recurring: nextRules });
-                      setSaveNotif('Jadwal transaksi berulang disimpan!');
+                      notifyActivityChange(
+                        'Jadwal transaksi berulang disimpan!',
+                        'Jadwal Transaksi Berulang',
+                        `${rule.title} (${formatRupiah(rule.amount)}) dijadwalkan untuk ${rule.nextRunDate}.`,
+                        'recurring',
+                      );
                     }
                   }}
                   onToggleRuleActive={async (rule) => {
@@ -2291,7 +2434,12 @@ export function App() {
                       r.id === rule.id ? { ...r, active: !r.active } : r,
                     );
                     await commitFinanceChange({ ...current, recurring: nextRules });
-                    setSaveNotif(rule.active ? 'Jadwal rutin dijeda.' : 'Jadwal rutin diaktifkan.');
+                    notifyActivityChange(
+                      rule.active ? 'Jadwal rutin dijeda.' : 'Jadwal rutin diaktifkan.',
+                      rule.active ? 'Jadwal Rutin Dijeda' : 'Jadwal Rutin Diaktifkan',
+                      `${rule.title} (${formatRupiah(rule.amount)}).`,
+                      'recurring',
+                    );
                   }}
                   onRunRuleNow={async (rule) => {
                     const current = financeRef.current;
@@ -2327,7 +2475,12 @@ export function App() {
                       transactions: [tx, ...current.transactions],
                       recurring: nextRules,
                     });
-                    setSaveNotif(`"${rule.title}" berhasil dicatat!`);
+                    notifyActivityChange(
+                      `"${rule.title}" berhasil dicatat!`,
+                      `Transaksi Rutin Tercatat: ${rule.title}`,
+                      `${rule.type === 'income' ? '+' : '-'}${formatRupiah(rule.amount)} berhasil dicatat.`,
+                      'recurring',
+                    );
                   }}
                   onDeleteRule={(rule) =>
                     setConfirmAction({
@@ -2341,7 +2494,12 @@ export function App() {
                           ...current,
                           recurring: current.recurring.filter((r) => r.id !== rule.id),
                         });
-                        setSaveNotif(`Jadwal "${rule.title}" dihapus.`);
+                        notifyActivityChange(
+                          `Jadwal "${rule.title}" dihapus.`,
+                          'Jadwal Rutin Dihapus',
+                          `Jadwal berulang "${rule.title}" dihapus.`,
+                          'recurring',
+                        );
                       },
                     })
                   }
@@ -2406,7 +2564,12 @@ export function App() {
                       ...current,
                       wallets: current.wallets.filter((item) => item.id !== w.id),
                     });
-                    setSaveNotif(`Dompet ${w.name} berhasil dihapus.`);
+                    notifyActivityChange(
+                      `Dompet ${w.name} berhasil dihapus.`,
+                      'Dompet Dihapus',
+                      `Dompet ${w.name} dihapus dari daftar dompet aktif.`,
+                      'wallet',
+                    );
                   },
                 })
               }
@@ -2444,7 +2607,12 @@ export function App() {
                       ...current,
                       goals: current.goals.filter((item) => item.id !== g.id),
                     });
-                    setSaveNotif(`Target "${g.name}" dihapus.`);
+                    notifyActivityChange(
+                      `Target "${g.name}" dihapus.`,
+                      'Target Tabungan Dihapus',
+                      `Target "${g.name}" dihapus dari daftar.`,
+                      'goal',
+                    );
                   },
                 })
               }
@@ -2485,7 +2653,12 @@ export function App() {
                       ...current,
                       debts: current.debts.filter((item) => item.id !== d.id),
                     });
-                    setSaveNotif('Catatan utang/piutang dihapus.');
+                    notifyActivityChange(
+                      'Catatan utang/piutang dihapus.',
+                      'Catatan Utang/Piutang Dihapus',
+                      `${d.person} (${formatRupiah(d.amount)}) dihapus.`,
+                      'debt',
+                    );
                   },
                 })
               }
@@ -2512,7 +2685,12 @@ export function App() {
                         { ...current, debts: nextDebts },
                         () => apiClient.toggleDebtPaid(d.id, nextPaid),
                       );
-                      setSaveNotif('Status utang/piutang berhasil diperbarui!');
+                      notifyActivityChange(
+                        'Status utang/piutang berhasil diperbarui!',
+                        nextPaid ? 'Utang/Piutang Lunas!' : 'Status Utang/Piutang Diubah',
+                        `${d.person} — ${formatRupiah(d.amount)} (${nextPaid ? 'Lunas' : 'Aktif'}).`,
+                        'debt',
+                      );
                     } catch (err: unknown) {
                       setErrorNotif(
                         err instanceof Error
@@ -2640,7 +2818,12 @@ export function App() {
                           : g,
                       );
                       await commitFinanceChange({ ...currState, goals: nextGoals });
-                      setSaveNotif('Perubahan target tabungan disimpan!');
+                      notifyActivityChange(
+                        'Perubahan target tabungan disimpan!',
+                        'Target Tabungan Diperbarui',
+                        `${newGoalName.trim()} — target ${formatRupiah(target)}.`,
+                        'goal',
+                      );
                     } else {
                       const newGoal = {
                         id: 'g-' + Date.now(),
@@ -2652,7 +2835,12 @@ export function App() {
                         { ...currState, goals: [...currState.goals, newGoal] },
                         () => apiClient.createGoal(newGoal),
                       );
-                      setSaveNotif('Target tabungan berhasil disimpan!');
+                      notifyActivityChange(
+                        'Target tabungan berhasil disimpan!',
+                        'Target Tabungan Baru',
+                        `${newGoal.name} — target ${formatRupiah(newGoal.target)}.`,
+                        'goal',
+                      );
                     }
                     setEditingGoalTarget(null);
                     setNewGoalName('');
@@ -2797,7 +2985,12 @@ export function App() {
                           : item,
                       );
                       await commitFinanceChange({ ...currState, debts: nextDebts });
-                      setSaveNotif('Perubahan utang/piutang disimpan!');
+                      notifyActivityChange(
+                        'Perubahan utang/piutang disimpan!',
+                        'Utang/Piutang Diperbarui',
+                        `${debtPerson.trim()} — ${formatRupiah(amt)}.`,
+                        'debt',
+                      );
                     } else {
                       const newDebt: DebtItem = {
                         id: 'd-' + Date.now(),
@@ -2813,7 +3006,12 @@ export function App() {
                         { ...currState, debts: [...currState.debts, newDebt] },
                         () => apiClient.createDebt(newDebt),
                       );
-                      setSaveNotif('Catatan utang/piutang berhasil disimpan!');
+                      notifyActivityChange(
+                        'Catatan utang/piutang berhasil disimpan!',
+                        newDebt.kind === 'receivable' ? 'Piutang Baru Dicatat' : 'Utang Baru Dicatat',
+                        `${newDebt.person} — ${formatRupiah(newDebt.amount)} (tempo ${newDebt.dueDate}).`,
+                        'debt',
+                      );
                     }
                     setEditingDebtTarget(null);
                     setDebtPerson('');
@@ -3000,7 +3198,12 @@ export function App() {
                 setNewWalletName('');
                 setNewWalletBalance('0');
                 setAddWalletOpen(false);
-                setSaveNotif('Dompet baru berhasil disimpan!');
+                notifyActivityChange(
+                  'Dompet baru berhasil disimpan!',
+                  'Dompet Baru Ditambahkan',
+                  `${newWallet.name} — saldo awal ${formatRupiah(newWallet.balance)}.`,
+                  'wallet',
+                );
               } catch (err: unknown) {
                 setErrorNotif(err instanceof Error ? err.message : 'Gagal menambah dompet.');
               }
@@ -3060,7 +3263,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.9</p>
+                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.10</p>
                 </div>
               </div>
               <button
@@ -3153,7 +3356,12 @@ export function App() {
                   }
                   await commitFinanceChange(financeRef.current);
                   setProfileModalOpen(false);
-                  setSaveNotif('Profil & dompet berhasil disimpan!');
+                  notifyActivityChange(
+                    'Profil & dompet berhasil disimpan!',
+                    'Profil & Dompet Diperbarui',
+                    'Perubahan info akun dan nama dompet sudah tersimpan.',
+                    'security',
+                  );
                 } catch (err: unknown) {
                   setErrorNotif(
                     err instanceof Error ? err.message : 'Gagal menyimpan perubahan dompet.',
@@ -3196,7 +3404,12 @@ export function App() {
                     await saveUserPin(user?.uid ?? null, pinDraft);
                     setPinConfigured(true);
                     setPinDraft('');
-                    setSaveNotif('Kunci PIN aplikasi berhasil diaktifkan!');
+                    notifyActivityChange(
+                      'Kunci PIN aplikasi berhasil diaktifkan!',
+                      'Keamanan PIN Diaktifkan',
+                      'Aplikasi sekarang terlindungi dengan Kunci PIN.',
+                      'security',
+                    );
                   }}
                   className="px-3 py-1.5 rounded-xl bg-[#1E3A5F] text-white text-[11px] font-bold"
                 >
@@ -3209,7 +3422,12 @@ export function App() {
                       clearUserPin(user?.uid ?? null);
                       setPinConfigured(false);
                       setPinLocked(false);
-                      setSaveNotif('Kunci PIN dinonaktifkan.');
+                      notifyActivityChange(
+                        'Kunci PIN dinonaktifkan.',
+                        'Keamanan PIN Dimatikan',
+                        'Kunci PIN aplikasi telah dinonaktifkan.',
+                        'security',
+                      );
                     }}
                     className="px-2.5 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 text-[11px] font-bold"
                   >
@@ -3315,7 +3533,12 @@ export function App() {
                 });
                 setFeedbackText('');
                 setFeedbackModalOpen(false);
-                setSaveNotif('Terima kasih! Pesanmu sudah terkirim ke Admin Catatanku ID.');
+                notifyActivityChange(
+                  'Terima kasih! Pesanmu sudah terkirim ke Admin Catatanku ID.',
+                  'Pesan Terkirim ke Admin',
+                  'Saran/laporanmu sudah masuk dan akan dibalas di Kotak Masuk.',
+                  'inbox',
+                );
               } catch {
                 setErrorNotif('Gagal mengirim saran. Periksa koneksi internetmu ya!');
               } finally {
@@ -3401,7 +3624,12 @@ export function App() {
                 () => apiClient.updateWallet(target.id, { name: editWalletName.trim() }),
               );
               setEditingWalletTarget(null);
-              setSaveNotif('Dompet berhasil diperbarui!');
+              notifyActivityChange(
+                'Dompet berhasil diperbarui!',
+                'Dompet Diperbarui',
+                `Dompet "${editWalletName.trim()}" berhasil disimpan.`,
+                'wallet',
+              );
             }}
             className="bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#B8E0F6] shadow-xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
           >
@@ -3472,13 +3700,21 @@ export function App() {
               }
               const target = partialDebtTarget;
               const current = financeRef.current;
+              const updatedDebt = applyPartialDebtPayment(target, amt);
               const nextDebts = current.debts.map((item) =>
-                item.id === target.id ? applyPartialDebtPayment(item, amt) : item,
+                item.id === target.id ? updatedDebt : item,
               );
               await commitFinanceChange({ ...current, debts: nextDebts });
               setPartialDebtTarget(null);
               setPartialDebtAmount('');
-              setSaveNotif(`Cicilan ${formatRupiah(amt)} untuk ${target.person} tercatat!`);
+              notifyActivityChange(
+                `Cicilan ${formatRupiah(amt)} untuk ${target.person} tercatat!`,
+                updatedDebt.paid ? 'Utang/Piutang Lunas!' : `Cicilan Dicatat: ${target.person}`,
+                updatedDebt.paid
+                  ? `${target.person} sudah lunas sepenuhnya (${formatRupiah(target.amount)}).`
+                  : `Cicilan ${formatRupiah(amt)} tersimpan.`,
+                'debt',
+              );
             }}
             className="bg-white w-full max-w-xs rounded-3xl p-6 border-2 border-[#FFB7D5] shadow-xl space-y-4 animate-[fadeInUp_0.25s_ease-out]"
           >
@@ -3663,7 +3899,12 @@ export function App() {
                   () => updateWalletBalanceApi(target.id, nextBal),
                 );
                 setAdjustWalletTarget(null);
-                setSaveNotif(`Saldo ${target.name} diatur ke ${formatRupiah(nextBal)}!`);
+                notifyActivityChange(
+                  `Saldo ${target.name} diatur ke ${formatRupiah(nextBal)}!`,
+                  `Saldo ${target.name} Diperbarui`,
+                  `Saldo dompet ${target.name} sekarang ${formatRupiah(nextBal)}.`,
+                  'wallet',
+                );
               } catch (err: unknown) {
                 setErrorNotif(
                   err instanceof Error ? err.message : 'Gagal menyesuaikan saldo dompet.',
@@ -3754,7 +3995,12 @@ export function App() {
                 );
                 setBudgetModalOpen(false);
                 setNewBudgetLimit('');
-                setSaveNotif(`Anggaran ${newBudgetCategory} berhasil disimpan!`);
+                notifyActivityChange(
+                  `Anggaran ${newBudgetCategory} berhasil disimpan!`,
+                  'Anggaran Bulan Ini Diperbarui',
+                  `Batas pengeluaran ${newBudgetCategory} diatur ke ${formatRupiah(limit)}.`,
+                  'budget',
+                );
               } catch (err: unknown) {
                 setErrorNotif(
                   err instanceof Error ? err.message : 'Gagal menyimpan anggaran baru.',
@@ -3866,9 +4112,18 @@ export function App() {
                   { ...current, goals: nextGoals, wallets: nextWallets, transactions: nextTransactions },
                   () => apiClient.depositGoal(target.id, amt),
                 );
+                const nextTotal = target.current + amt;
+                const reachedTarget = nextTotal >= target.target;
                 setDepositGoalTarget(null);
                 setDepositFromWalletId('');
-                setSaveNotif(`Berhasil setor ${formatRupiah(amt)} ke ${target.name}!`);
+                notifyActivityChange(
+                  `Berhasil setor ${formatRupiah(amt)} ke ${target.name}!`,
+                  reachedTarget ? `Target Tercapai: ${target.name}!` : `Setoran Target: ${target.name}`,
+                  reachedTarget
+                    ? `Selamat! Tabungan "${target.name}" sudah mencapai 100% (${formatRupiah(nextTotal)}).`
+                    : `+${formatRupiah(amt)} disetor (${formatRupiah(nextTotal)} / ${formatRupiah(target.target)}).`,
+                  'goal',
+                );
               } catch (err: unknown) {
                 setErrorNotif(
                   err instanceof Error ? err.message : 'Gagal menyimpan setoran target.',
@@ -3967,10 +4222,13 @@ export function App() {
                   );
                 });
                 setInitialBalanceOpen(false);
-                setSaveNotif(
+                notifyActivityChange(
                   nextTotal > 0
                     ? `Saldo awal ${formatRupiah(nextTotal)} tersimpan! Sekarang siap mencatat.`
                     : 'Saldo awal disimpan! Kamu bisa atur lagi kapan saja.',
+                  'Saldo Awal Dompet Tersimpan',
+                  `Total saldo semua dompet sekarang ${formatRupiah(nextTotal)}.`,
+                  'wallet',
                 );
               } catch (err: unknown) {
                 setErrorNotif(
@@ -4549,6 +4807,7 @@ export function App() {
       {(saveNotif || undoTx) && (
         <SuccessPopup
           message={undoTx ? `"${undoTx.title}" dihapus` : saveNotif || ''}
+          playSound={playPopupDing}
           onUndo={undoTx ? handleUndoDelete : undefined}
           onClose={() => {
             setSaveNotif(null);

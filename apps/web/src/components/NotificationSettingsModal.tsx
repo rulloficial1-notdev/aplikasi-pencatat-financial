@@ -599,6 +599,25 @@ export function NotificationSettingsModal({
           </div>
         </div>
 
+        {/* Notifikasi Aktivitas di Luar Aplikasi */}
+        <div className="mt-3 rounded-2xl border-2 border-[#1E3A5F] bg-[#EBF5FF] p-3 space-y-1.5">
+          <label className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#1E3A5F] cursor-pointer">
+            <span className="flex items-center gap-1.5">
+              <Bell className="w-4 h-4 text-[#0369A1]" />
+              Notifikasi Aktivitas di Luar Aplikasi
+            </span>
+            <input
+              type="checkbox"
+              checked={prefs.activityNotificationsEnabled}
+              onChange={(e) => update('activityNotificationsEnabled', e.target.checked)}
+              className="w-4 h-4 accent-[#1E3A5F]"
+            />
+          </label>
+          <p className="text-[10px] leading-relaxed text-[#1E3A5F]/80">
+            Kirim notifikasi ke bilah HP/browser bersuara <strong>ding</strong> setiap kali catat/ubah/hapus transaksi, transaksi berulang, peringatan anggaran 80%/over, target tabungan tercapai, utang jatuh tempo, &amp; ekspor.
+          </p>
+        </div>
+
         {/* Kustomisasi Isi Ringkasan & Format Sapaan */}
         <div className="mt-3 rounded-2xl border-2 border-[#1E3A5F] bg-[#FFF0F6] p-3 space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E3A5F]">
