@@ -2,17 +2,21 @@
  * Cloudflare Pages Function: POST /api/scan-receipt
  *
  * Menerima foto struk (data URL base64) dari aplikasi Catatanku ID, memverifikasi
- * Firebase ID token pengguna, lalu meminta Gemini Vision membaca struk dan
- * mengembalikan JSON terstruktur. API key Gemini hanya tersimpan di secret server
- * (GEMINI_API_KEY) dan tidak pernah dikirim ke browser / APK.
+ * Firebase ID token pengguna, lalu meminta Groq Vision (`qwen/qwen3.8-27b`) membaca
+ * struk dan mengembalikan JSON terstruktur. Bila GROQ_API_KEY kosong/gagal dan
+ * GEMINI_API_KEY tersedia, otomatis memakai Gemini Vision sebagai cadangan.
  *
  * Secret / env yang dipakai:
- *   - GEMINI_API_KEY   (wajib)  -> `npx wrangler pages secret put GEMINI_API_KEY --project-name=catatanku-id`
- *   - GEMINI_MODEL     (opsional, default gemini-2.5-flash)
+ *   - GROQ_API_KEY       (utama)  -> `npx wrangler pages secret put GROQ_API_KEY --project-name=catatanku-id`
+ *   - GROQ_VISION_MODEL  (opsional, default qwen/qwen3.8-27b)
+ *   - GEMINI_API_KEY     (opsional cadangan)
+ *   - GEMINI_MODEL       (opsional, default gemini-2.5-flash)
  *   - FIREBASE_PROJECT_ID (opsional, default catatanku-id)
  */
 
 interface Env {
+  GROQ_API_KEY?: string;
+  GROQ_VISION_MODEL?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   FIREBASE_PROJECT_ID?: string;
@@ -24,7 +28,9 @@ type PagesContext = {
 };
 
 const DEFAULT_PROJECT_ID = 'catatanku-id';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MAX_IMAGE_BASE64_CHARS = 4_000_000; // ~3 MB biner
 const GOOGLE_JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -127,10 +133,10 @@ async function verifyFirebaseIdToken(token: string, projectId: string): Promise<
 }
 
 /* ------------------------------------------------------------------ */
-/* Prompt & schema Gemini                                              */
+/* Prompt, parsing JSON, Groq Vision & Gemini Vision cadangan          */
 /* ------------------------------------------------------------------ */
 
-const RESPONSE_SCHEMA = {
+const GEMINI_RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
     isReceipt: { type: 'BOOLEAN' },
@@ -167,17 +173,20 @@ function buildPrompt(categories: string[], wallets: string[], today: string): st
   return [
     'Kamu adalah asisten pencatat keuangan Indonesia. Baca foto struk/nota/bukti transfer ini dengan teliti.',
     `Tanggal hari ini: ${today}.`,
-    'Aturan:',
+    'Aturan wajib:',
+    '- Kembalikan HANYA 1 objek JSON valid tanpa teks tambahan atau markdown.',
+    '- Kunci JSON wajib persis:',
+    '  {"isReceipt":boolean,"merchant":string,"date":"YYYY-MM-DD"|"","currency":"IDR"|"USD"|"SGD"|"MYR"|"JPY"|"EUR","total":number,"subtotal":number,"tax":number,"serviceCharge":number,"discount":number,"paymentMethod":string,"category":string,"confidence":"high"|"medium"|"low","warnings":string[],"items":[{"name":string,"qty":number,"price":number,"category":string}]}',
     '- isReceipt=false jika foto bukan struk/nota/bukti pembayaran.',
     '- total = jumlah akhir yang benar-benar dibayar (setelah pajak, service, diskon). JANGAN ambil uang tunai yang diberikan atau kembalian.',
-    '- Angka Indonesia memakai titik sebagai pemisah ribuan (25.000 = 25000). Kembalikan angka murni tanpa pemisah.',
-    '- date format YYYY-MM-DD. Jika tahun 2 digit, anggap 20xx. Kosongkan jika tidak ada.',
+    '- Angka Indonesia memakai titik sebagai pemisah ribuan (25.000 = 25000). Kembalikan angka murni tanpa titik/koma ribuan.',
+    '- date format YYYY-MM-DD. Jika tahun 2 digit, anggap 20xx. Kosongkan "" jika tidak ada.',
     '- merchant = nama toko/restoran singkat dan rapi (contoh: "Indomaret Sudirman").',
     `- category WAJIB salah satu dari: ${categories.join(', ')}.`,
-    '- Untuk setiap item, pilih category dari daftar yang sama.',
+    '- Untuk setiap item, isi name, qty, price (total baris = qty x harga satuan), dan category dari daftar yang sama.',
     `- paymentMethod: tulis metode bayar yang tertera (QRIS, GoPay, OVO, DANA, ShopeePay, Debit BCA, Kartu Kredit, Tunai, dll). Dompet pengguna: ${wallets.join(', ') || '-'}.`,
-    '- currency default IDR kecuali jelas mata uang lain.',
-    '- confidence=low jika foto buram/terpotong/tulisan tangan; tambahkan alasan singkat Bahasa Indonesia di warnings.',
+    '- currency default "IDR" kecuali jelas mata uang lain.',
+    '- confidence="low" jika foto buram/terpotong/tulisan tangan; tambahkan alasan singkat Bahasa Indonesia di warnings.',
   ].join('\n');
 }
 
@@ -190,13 +199,159 @@ function sanitizeStringList(value: unknown, max = 40): string[] {
     .slice(0, max);
 }
 
+function parseAiJsonText(rawText: string): unknown {
+  const withoutThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const withoutFence = withoutThink
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(withoutFence);
+  } catch {
+    const start = withoutFence.indexOf('{');
+    const end = withoutFence.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(withoutFence.slice(start, end + 1));
+    }
+    throw new Error('JSON_PARSE_FAILED');
+  }
+}
+
+async function callGroqVision(
+  apiKey: string,
+  model: string,
+  imageDataUrl: string,
+  prompt: string,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; code: string; message: string }> {
+  let res: Response;
+  try {
+    res = await fetch(GROQ_CHAT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: imageDataUrl } },
+            ],
+          },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.1,
+        max_tokens: 1400,
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      code: 'AI_UNREACHABLE',
+      message: 'Server Groq AI tidak bisa dihubungi.',
+    };
+  }
+
+  if (!res.ok) {
+    const status = res.status === 429 ? 429 : 502;
+    return {
+      ok: false,
+      status,
+      code: status === 429 ? 'AI_RATE_LIMITED' : 'AI_FAILED',
+      message:
+        status === 429
+          ? 'Kuota Groq AI sedang penuh, coba sebentar lagi.'
+          : 'Groq AI gagal membaca struk, coba lagi.',
+    };
+  }
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    choices?: { message?: { content?: string | null } }[];
+  };
+  const content = payload.choices?.[0]?.message?.content || '';
+  try {
+    return { ok: true, data: parseAiJsonText(content) };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      code: 'AI_BAD_OUTPUT',
+      message: 'Hasil Groq AI tidak terbaca, coba foto ulang.',
+    };
+  }
+}
+
+async function callGeminiVision(
+  apiKey: string,
+  model: string,
+  mimeType: string,
+  base64Data: string,
+  prompt: string,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; code: string; message: string }> {
+  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  let res: Response;
+  try {
+    res = await fetch(geminiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64Data } }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+        },
+      }),
+    });
+  } catch {
+    return { ok: false, status: 502, code: 'AI_UNREACHABLE', message: 'Server AI tidak bisa dihubungi.' };
+  }
+
+  if (!res.ok) {
+    const status = res.status === 429 ? 429 : 502;
+    return {
+      ok: false,
+      status,
+      code: status === 429 ? 'AI_RATE_LIMITED' : 'AI_FAILED',
+      message:
+        status === 429
+          ? 'Kuota AI sedang penuh, coba lagi sebentar lagi.'
+          : 'AI gagal membaca struk, coba lagi.',
+    };
+  }
+
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  try {
+    return { ok: true, data: parseAiJsonText(text) };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      code: 'AI_BAD_OUTPUT',
+      message: 'Hasil AI tidak terbaca, coba foto ulang.',
+    };
+  }
+}
+
 export const onRequestOptions = async ({ request }: PagesContext): Promise<Response> =>
   new Response(null, { status: 204, headers: corsHeaders(request.headers.get('Origin')) });
 
 export const onRequestPost = async ({ request, env }: PagesContext): Promise<Response> => {
   const origin = request.headers.get('Origin');
 
-  if (!env.GEMINI_API_KEY) {
+  if (!env.GROQ_API_KEY && !env.GEMINI_API_KEY) {
     return json(
       { error: 'AI_NOT_CONFIGURED', message: 'Fitur scan AI belum dikonfigurasi di server.' },
       503,
@@ -242,60 +397,40 @@ export const onRequestPost = async ({ request, env }: PagesContext): Promise<Res
       ? body.today
       : new Date().toISOString().slice(0, 10);
 
-  const model = (env.GEMINI_MODEL || DEFAULT_MODEL).replace(/[^a-zA-Z0-9.\-]/g, '');
-  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const prompt = buildPrompt(
+    categories.length ? categories : ['Makan', 'Transport', 'Jajan', 'Keperluan', 'Game', 'Lainnya'],
+    wallets,
+    today,
+  );
+  const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  const normalizedDataUrl = `data:${mimeType};base64,${match[2]}`;
 
-  let geminiRes: Response;
-  try {
-    geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: buildPrompt(categories.length ? categories : ['Makan', 'Transport', 'Jajan', 'Keperluan', 'Game', 'Lainnya'], wallets, today) },
-              { inline_data: { mime_type: match[1] === 'image/jpg' ? 'image/jpeg' : match[1], data: match[2] } },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-    });
-  } catch {
-    return json({ error: 'AI_UNREACHABLE', message: 'Server AI tidak bisa dihubungi.' }, 502, origin);
+  let lastError: { status: number; code: string; message: string } | null = null;
+
+  if (env.GROQ_API_KEY) {
+    const groqModel = (env.GROQ_VISION_MODEL || DEFAULT_GROQ_VISION_MODEL).trim();
+    const groqRes = await callGroqVision(env.GROQ_API_KEY, groqModel, normalizedDataUrl, prompt);
+    if (groqRes.ok) {
+      return json({ ok: true, source: 'ai', provider: 'groq', result: groqRes.data }, 200, origin);
+    }
+    lastError = groqRes;
   }
 
-  if (!geminiRes.ok) {
-    const status = geminiRes.status === 429 ? 429 : 502;
-    return json(
-      {
-        error: status === 429 ? 'AI_RATE_LIMITED' : 'AI_FAILED',
-        message:
-          status === 429
-            ? 'Kuota AI sedang penuh, coba lagi sebentar lagi.'
-            : 'AI gagal membaca struk, coba lagi.',
-      },
-      status,
-      origin,
-    );
+  if (env.GEMINI_API_KEY) {
+    const geminiModel = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).replace(/[^a-zA-Z0-9.\-]/g, '');
+    const geminiRes = await callGeminiVision(env.GEMINI_API_KEY, geminiModel, mimeType, match[2], prompt);
+    if (geminiRes.ok) {
+      return json({ ok: true, source: 'ai', provider: 'gemini', result: geminiRes.data }, 200, origin);
+    }
+    lastError = geminiRes;
   }
 
-  const data = (await geminiRes.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return json({ error: 'AI_BAD_OUTPUT', message: 'Hasil AI tidak terbaca, coba foto ulang.' }, 502, origin);
-  }
-
-  return json({ ok: true, source: 'ai', result: parsed }, 200, origin);
+  return json(
+    {
+      error: lastError?.code || 'AI_FAILED',
+      message: lastError?.message || 'AI gagal membaca struk, coba lagi.',
+    },
+    lastError?.status || 502,
+    origin,
+  );
 };

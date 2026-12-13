@@ -2129,10 +2129,7 @@ export function AdminPortal() {
                 <div className="md:col-span-7 rounded-2xl bg-[#F4FAFF] border-2 border-dashed border-[#B8E0F6] p-3 space-y-1.5">
                   <p className="text-[10px] font-bold uppercase text-slate-400">Catatan Server</p>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    API key Gemini hanya disimpan sebagai secret Cloudflare Pages
-                    (<span className="font-mono text-[10px]">GEMINI_API_KEY</span>), tidak pernah
-                    ikut ke APK atau browser. Setiap permintaan diverifikasi lewat Firebase ID
-                    token.
+                    Scan AI memakai <strong>Groq Vision</strong> (<span className="font-mono text-[10px]">qwen/qwen3.8-27b</span>) dengan API key aman tersimpan sebagai secret Cloudflare Pages (<span className="font-mono text-[10px]">GROQ_API_KEY</span>), tidak pernah ikut ke APK atau browser. Setiap permintaan diverifikasi lewat Firebase ID token.
                   </p>
                   <p className="text-[10.5px] text-slate-400">
                     Foto hanya dikirim untuk dibaca dan tidak disimpan di server AI.
