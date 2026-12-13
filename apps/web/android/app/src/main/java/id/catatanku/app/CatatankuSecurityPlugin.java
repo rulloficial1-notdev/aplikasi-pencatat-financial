@@ -1,6 +1,10 @@
 package id.catatanku.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Rect;
+import android.util.Base64;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
@@ -11,7 +15,15 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.Executor;
 
 @CapacitorPlugin(name = "CatatankuSecurity")
@@ -61,6 +73,107 @@ public class CatatankuSecurityPlugin extends Plugin {
         String todaySummaryText = call.getString("todaySummaryText", "Hari ini: +Rp 0  |  -Rp 0");
         CatatankuWidgetProvider.saveAndUpdateWidgets(getContext(), totalBalanceText, todaySummaryText);
         call.resolve(new JSObject().put("updated", true));
+    }
+
+    /**
+     * OCR offline struk memakai Google ML Kit (model Latin dibundel di APK, tanpa internet).
+     * Baris teks dikelompokkan per baris visual (kiri ke kanan) agar nama item & harga
+     * tetap berada di baris yang sama seperti di struk aslinya.
+     */
+    @PluginMethod
+    public void recognizeReceiptText(PluginCall call) {
+        String image = call.getString("image", "");
+        if (image == null || image.isEmpty()) {
+            call.reject("Foto struk kosong.");
+            return;
+        }
+        int comma = image.indexOf(',');
+        if (image.startsWith("data:") && comma > 0) {
+            image = image.substring(comma + 1);
+        }
+        Bitmap bitmap;
+        try {
+            byte[] bytes = Base64.decode(image, Base64.DEFAULT);
+            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (Exception e) {
+            call.reject("Format foto tidak valid.");
+            return;
+        }
+        if (bitmap == null) {
+            call.reject("Foto struk tidak bisa dibaca.");
+            return;
+        }
+
+        final TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        recognizer
+            .process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener(visionText -> {
+                call.resolve(new JSObject().put("text", groupTextIntoRows(visionText)));
+                recognizer.close();
+            })
+            .addOnFailureListener(e -> {
+                call.reject("OCR gagal: " + e.getMessage());
+                recognizer.close();
+            });
+    }
+
+    private static final class OcrLine {
+        final String text;
+        final int left;
+        final int centerY;
+        final int height;
+
+        OcrLine(String text, Rect box) {
+            this.text = text;
+            this.left = box.left;
+            this.centerY = box.centerY();
+            this.height = Math.max(1, box.height());
+        }
+    }
+
+    private static String groupTextIntoRows(Text visionText) {
+        List<OcrLine> lines = new ArrayList<>();
+        for (Text.TextBlock block : visionText.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                Rect box = line.getBoundingBox();
+                if (box != null) {
+                    lines.add(new OcrLine(line.getText(), box));
+                }
+            }
+        }
+        if (lines.isEmpty()) {
+            return visionText.getText();
+        }
+        Collections.sort(lines, (a, b) -> Integer.compare(a.centerY, b.centerY));
+        StringBuilder out = new StringBuilder();
+        List<OcrLine> row = new ArrayList<>();
+        int rowCenter = lines.get(0).centerY;
+        int rowHeight = lines.get(0).height;
+        for (OcrLine l : lines) {
+            if (!row.isEmpty() && Math.abs(l.centerY - rowCenter) > Math.max(rowHeight, l.height) / 2) {
+                appendRow(out, row);
+                row.clear();
+                rowCenter = l.centerY;
+                rowHeight = l.height;
+            }
+            row.add(l);
+        }
+        appendRow(out, row);
+        return out.toString().trim();
+    }
+
+    private static void appendRow(StringBuilder out, List<OcrLine> row) {
+        if (row.isEmpty()) {
+            return;
+        }
+        Collections.sort(row, (a, b) -> Integer.compare(a.left, b.left));
+        for (int i = 0; i < row.size(); i++) {
+            if (i > 0) {
+                out.append(' ');
+            }
+            out.append(row.get(i).text);
+        }
+        out.append('\n');
     }
 
     @PluginMethod

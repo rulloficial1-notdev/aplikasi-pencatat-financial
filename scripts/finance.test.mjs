@@ -22,6 +22,14 @@ import {
   validateBudgetUsage,
 } from '../apps/web/src/lib/financeMath.ts';
 import { buildPdfBytes, parseCsvTransactions } from '../apps/web/src/lib/exportBuilders.ts';
+import {
+  buildSplitItems,
+  guessWalletId,
+  normalizeAiReceipt,
+  parseIndonesianAmount,
+  parseReceiptText,
+  summarizeReceiptItems,
+} from '../apps/web/src/lib/receiptParser.ts';
 
 test('computeMonthlyBudgetSpend only counts expenses in the target month', () => {
   const txs = [
@@ -325,4 +333,133 @@ test('mergeFinanceSnapshots honors deletedIds tombstones and prevents resurrecti
     ['tx-keep'],
   );
   assert.equal(merged.deletedIds['tx-del'], nowTs);
+});
+
+test('parseIndonesianAmount handles rupiah separators and decimals', () => {
+  assert.equal(parseIndonesianAmount('Rp 25.000'), 25000);
+  assert.equal(parseIndonesianAmount('25.000,50'), 25000.5);
+  assert.equal(parseIndonesianAmount('1,250.75'), 1250.75);
+  assert.equal(parseIndonesianAmount('45000'), 45000);
+  assert.equal(parseIndonesianAmount('-12.500'), -12500);
+  assert.equal(parseIndonesianAmount('tidak ada angka'), null);
+});
+
+test('normalizeAiReceipt clamps Gemini output into a usable draft', () => {
+  const result = normalizeAiReceipt(
+    {
+      isReceipt: true,
+      merchant: '  Indomaret   Sudirman ',
+      date: '2026-11-30',
+      total: 'Rp 78.500',
+      paymentMethod: 'QRIS GoPay',
+      confidence: 'high',
+      items: [
+        { name: 'Indomie Goreng', qty: 2, price: '7.500' },
+        { name: 'Air Mineral', qty: 1, price: '5.000' },
+      ],
+    },
+    ['Makan', 'Jajan', 'Keperluan'],
+    'Makan',
+    '2026-12-13',
+  );
+  assert.equal(result.source, 'ai');
+  assert.equal(result.merchant, 'Indomaret Sudirman');
+  assert.equal(result.date, '2026-11-30');
+  assert.equal(result.total, 78500);
+  assert.equal(result.currency, 'IDR');
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].price, 7500);
+  assert.equal(result.category, 'Keperluan');
+  assert.equal(result.isReceipt, true);
+});
+
+test('normalizeAiReceipt falls back to item sum and flags low confidence', () => {
+  const result = normalizeAiReceipt(
+    {
+      isReceipt: true,
+      merchant: 'Warung Bu Tin',
+      date: '2027-01-01',
+      total: 0,
+      items: [{ name: 'Nasi Goreng', price: 20000 }],
+    },
+    ['Makan', 'Jajan'],
+    'Makan',
+    '2026-12-13',
+  );
+  assert.equal(result.total, 20000);
+  assert.equal(result.confidence, 'low');
+  assert.ok(result.warnings.some((w) => w.toLowerCase().includes('total')));
+});
+
+test('normalizeAiReceipt rejects non-receipt photos, bad dates and unknown currencies', () => {
+  const result = normalizeAiReceipt(
+    { isReceipt: false, date: '31-12-2026', total: 0 },
+    ['Makan'],
+    'Makan',
+    '2026-12-13',
+  );
+  assert.equal(result.isReceipt, false);
+  assert.equal(result.date, '');
+  const unsupported = normalizeAiReceipt({ currency: 'GBP', total: 10 }, ['Makan'], 'Makan', '2026-12-13');
+  assert.equal(unsupported.currency, 'IDR');
+});
+
+test('parseReceiptText reads an Indonesian receipt with tax line', () => {
+  const text = [
+    'INDOMARET SUDIRMAN',
+    'Jl. Jenderal Sudirman No. 12',
+    '30/11/2026 14:22',
+    'INDOMIE GORENG 2 x 7.500 15.000',
+    'AIR MINERAL 5.000',
+    'SUBTOTAL 20.000',
+    'PPN 11% 2.200',
+    'TOTAL 22.200',
+    'TUNAI 25.000',
+    'KEMBALI 2.800',
+    'TERIMA KASIH',
+  ].join('\n');
+  const result = parseReceiptText(text, ['Makan', 'Jajan', 'Keperluan'], 'Makan', '2026-12-13');
+  assert.equal(result.source, 'ocr');
+  assert.equal(result.isReceipt, true);
+  assert.equal(result.total, 22200);
+  assert.equal(result.date, '2026-11-30');
+  assert.equal(result.paymentMethod, 'Tunai');
+  assert.equal(result.category, 'Keperluan');
+});
+
+test('buildSplitItems distributes tax proportionally and keeps the exact total', () => {
+  const items = [
+    { name: 'Nasi Goreng', qty: 1, price: 25000, category: 'Makan' },
+    { name: 'Es Teh', qty: 2, price: 10000, category: 'Jajan' },
+    { name: 'Kerupuk', qty: 1, price: 5000, category: 'Jajan' },
+  ];
+  const split = buildSplitItems({ items, total: 44000 });
+  assert.equal(split.length, 3);
+  assert.equal(split.reduce((a, c) => a + c.price, 0), 44000);
+  assert.deepEqual(buildSplitItems({ items: [], total: 1000 }), []);
+});
+
+test('guessWalletId maps payment methods to the closest wallet', () => {
+  const wallets = [
+    { id: 'w-bca', name: 'BCA' },
+    { id: 'w-gopay', name: 'GoPay' },
+    { id: 'w-tunai', name: 'Tunai' },
+  ];
+  assert.equal(guessWalletId('QRIS GoPay', wallets), 'w-gopay');
+  assert.equal(guessWalletId('Debit BCA', wallets), 'w-bca');
+  assert.equal(guessWalletId('Pembayaran Tunai', wallets), 'w-tunai');
+  assert.equal(guessWalletId('', wallets), null);
+  assert.equal(guessWalletId('Kartu Kredit', wallets), null);
+});
+
+test('summarizeReceiptItems keeps qty and trims long lists', () => {
+  const many = Array.from({ length: 8 }, (_, i) => ({
+    name: `Item ${i + 1}`,
+    qty: i === 0 ? 2 : 1,
+    price: 1000,
+    category: 'Jajan',
+  }));
+  assert.equal(summarizeReceiptItems([]), '');
+  assert.equal(summarizeReceiptItems(many.slice(0, 2)), 'Item 1 \u00d72, Item 2');
+  assert.ok(summarizeReceiptItems(many).endsWith('+2 lainnya'));
 });

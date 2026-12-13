@@ -17,6 +17,7 @@ interface CatatankuSecurityPluginInterface {
     totalBalanceText: string;
     todaySummaryText: string;
   }): Promise<{ updated: boolean }>;
+  recognizeReceiptText(options: { image: string }): Promise<{ text: string }>;
   addListener(
     eventName: 'shortcutAction',
     listenerFunc: (data: { action?: AppShortcutAction }) => void,
@@ -148,6 +149,20 @@ export async function updateHomeScreenWidget(
     await CatatankuSecurity.updateWidgetSummary({ totalBalanceText, todaySummaryText });
   } catch {
     // Ignore when widget is unavailable
+  }
+}
+
+/**
+ * OCR offline memakai Google ML Kit Text Recognition (model Latin dibundel di APK).
+ * Mengembalikan null jika bukan Android native atau plugin belum tersedia.
+ */
+export async function recognizeReceiptTextNative(base64Jpeg: string): Promise<string | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await CatatankuSecurity.recognizeReceiptText({ image: base64Jpeg });
+    return typeof res?.text === 'string' ? res.text : null;
+  } catch {
+    return null;
   }
 }
 

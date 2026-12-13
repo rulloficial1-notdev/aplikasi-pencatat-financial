@@ -41,6 +41,7 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -2065,6 +2066,90 @@ export function AdminPortal() {
                   {savingControl ? 'Menyimpan...' : 'Simpan & Terbitkan Pengumuman'}
                 </button>
               </div>
+            </div>
+
+            {/* Scan Struk AI (Gemini Vision) */}
+            <div className="bg-white rounded-3xl p-5 border-2 border-[#1E3A5F] shadow-[0_4px_0_#1E3A5F] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-10 h-10 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6] flex items-center justify-center">
+                    <Sparkles className="w-5 h-5 text-[#0369A1]" />
+                  </span>
+                  <div>
+                    <h3 className="font-extrabold text-sm sm:text-base">Scan Struk AI</h3>
+                    <p className="text-[11px] text-slate-400">
+                      Foto struk otomatis mengisi nominal, toko, tanggal, kategori &amp; dompet
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-full bg-[#EBF5FF] border border-[#B8E0F6]">
+                  <span className="text-xs font-extrabold text-[#0369A1]">
+                    {sysControl.aiReceiptScanEnabled ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sysControl.aiReceiptScanEnabled}
+                    onChange={(e) =>
+                      setSysControl((prev) => ({
+                        ...prev,
+                        aiReceiptScanEnabled: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-sky-400"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                <div className="md:col-span-5">
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    Batas Scan AI per Akun / Hari
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={sysControl.aiReceiptDailyLimit}
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
+                      setSysControl((prev) => ({
+                        ...prev,
+                        aiReceiptDailyLimit: Number.isFinite(parsed)
+                          ? Math.min(200, Math.max(1, Math.round(parsed)))
+                          : prev.aiReceiptDailyLimit,
+                      }));
+                    }}
+                    className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1E3A5F]"
+                  />
+                  <p className="text-[10.5px] text-slate-400 mt-1 leading-snug">
+                    Kalau jatah habis atau AI dimatikan, pengguna otomatis dialihkan ke pembaca
+                    offline (ML Kit di Android).
+                  </p>
+                </div>
+                <div className="md:col-span-7 rounded-2xl bg-[#F4FAFF] border-2 border-dashed border-[#B8E0F6] p-3 space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Catatan Server</p>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    API key Gemini hanya disimpan sebagai secret Cloudflare Pages
+                    (<span className="font-mono text-[10px]">GEMINI_API_KEY</span>), tidak pernah
+                    ikut ke APK atau browser. Setiap permintaan diverifikasi lewat Firebase ID
+                    token.
+                  </p>
+                  <p className="text-[10.5px] text-slate-400">
+                    Foto hanya dikirim untuk dibaca dan tidak disimpan di server AI.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingControl}
+                onClick={() =>
+                  void handleSaveSystemControl(sysControl, 'Update Pengaturan Scan Struk AI')
+                }
+                className="w-full py-2.5 rounded-2xl bg-[#EBF5FF] hover:bg-sky-100 text-[#1E3A5F] font-bold text-xs border-2 border-[#1E3A5F] shadow-[0_2px_0_#1E3A5F] disabled:opacity-60"
+              >
+                {savingControl ? 'Menyimpan...' : 'Simpan Pengaturan Scan Struk AI'}
+              </button>
             </div>
 
             {/* Dukungan / Traktir Es Matcha Developer (Upload QRIS) */}

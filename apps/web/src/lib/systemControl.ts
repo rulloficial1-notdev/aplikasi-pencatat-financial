@@ -32,6 +32,8 @@ export interface SystemControlConfig {
   donationMessage: string;
   donationAccountName: string;
   donationQrisImage: string;
+  aiReceiptScanEnabled: boolean;
+  aiReceiptDailyLimit: number;
   updatedAt: number;
 }
 
@@ -61,6 +63,8 @@ export function createDefaultSystemControl(): SystemControlConfig {
       'Catatanku ID 100% gratis tanpa iklan. Kalau aplikasi ini membantu keuanganmu makin rapi, yuk dukung servernya tetap aktif dengan traktir es matcha seikhlasnya!',
     donationAccountName: 'Catatanku ID',
     donationQrisImage: '',
+    aiReceiptScanEnabled: true,
+    aiReceiptDailyLimit: 20,
     updatedAt: 0,
   };
 }
@@ -116,6 +120,11 @@ function normalizeSystemControl(raw: unknown): SystemControlConfig {
         : base.donationAccountName,
     donationQrisImage:
       typeof obj.donationQrisImage === 'string' ? obj.donationQrisImage.trim() : '',
+    aiReceiptScanEnabled: obj.aiReceiptScanEnabled !== false,
+    aiReceiptDailyLimit:
+      typeof obj.aiReceiptDailyLimit === 'number' && Number.isFinite(obj.aiReceiptDailyLimit)
+        ? Math.min(200, Math.max(1, Math.round(obj.aiReceiptDailyLimit)))
+        : base.aiReceiptDailyLimit,
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   };
 }

@@ -20,7 +20,8 @@
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "remotion": "^4.0.549"
+    "remotion": "^4.0.549",
+    "tesseract.js": "^5.1.1"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",

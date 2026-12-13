@@ -25,6 +25,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  Sparkles,
   Sun,
   Target,
   Trash2,
@@ -135,6 +136,11 @@ import { WelcomeUserModal } from './components/WelcomeUserModal';
 import { UpdateCheckerModal } from './components/UpdateCheckerModal';
 import { DonationQrisModal } from './components/DonationQrisModal';
 import { WalletSelect } from './components/WalletSelect';
+import {
+  ReceiptScanModal,
+  type ReceiptScanSingleDraft,
+  type ReceiptScanSplitDraft,
+} from './components/ReceiptScanModal';
 import { ReportsTab } from './components/ReportsTab';
 import { WalletsTab } from './components/WalletsTab';
 import { GoalsTab } from './components/GoalsTab';
@@ -620,6 +626,7 @@ export function App() {
 
   const [showBanner, setShowBanner] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [receiptScanOpen, setReceiptScanOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
@@ -1496,6 +1503,109 @@ export function App() {
       'transaction',
     );
     notifyBudgetAlertIfCrossed(tx, current.transactions, nextTransactions, current.budgets);
+  }
+
+  /** Menyimpan beberapa transaksi sekaligus dalam satu commit (hasil "Pecah per Item"). */
+  async function addTransactionsBatch(
+    newTxs: (Omit<Transaction, 'id' | 'date'> & { date?: string })[],
+  ) {
+    if (newTxs.length === 0) return;
+    const stamp = Date.now();
+    const txs: Transaction[] = newTxs.map((tx, idx) => ({
+      ...tx,
+      id: `t-${stamp}-${idx}`,
+      date: tx.date || new Date().toISOString().slice(0, 10),
+    }));
+    const current = financeRef.current;
+    let nextWallets = current.wallets;
+    for (const tx of txs) {
+      nextWallets = applyTransactionToWallets(nextWallets, tx, false);
+    }
+    const nextTransactions = [...txs, ...current.transactions];
+    await commitFinanceChange({
+      ...current,
+      wallets: nextWallets,
+      transactions: nextTransactions,
+    });
+    const total = txs.reduce((acc, tx) => acc + tx.amount, 0);
+    const nextTotal = nextWallets.reduce((acc, w) => acc + w.balance, 0);
+    notifyActivityChange(
+      `${txs.length} transaksi hasil pecah struk tersimpan!`,
+      `Pecah Struk: ${txs.length} transaksi`,
+      `Total ${formatRupiah(total)} tercatat • Sisa saldo total: ${formatRupiah(nextTotal)}`,
+      'transaction',
+    );
+    for (const tx of txs) {
+      notifyBudgetAlertIfCrossed(tx, current.transactions, nextTransactions, current.budgets);
+    }
+  }
+
+  function handleReceiptScanSingle(draft: ReceiptScanSingleDraft, mode: 'fill' | 'save') {
+    setReceiptScanOpen(false);
+    setEditingTxId(null);
+
+    if (mode === 'fill') {
+      setTxType('expense');
+      setTxTitle(draft.title || draft.category);
+      setTxAmount(formatNominalInput(String(draft.amount)));
+      setTxCategory(draft.category);
+      setTxDate(draft.date);
+      setTxNote(draft.note);
+      setTxReceiptImage(draft.receiptImage);
+      setTxWalletId(draft.walletId);
+      setTxToolPanel('none');
+      setSplitEnabled(false);
+      setModalOpen(true);
+      setSaveNotif('Hasil scan sudah terisi. Cek dulu, lalu tekan Simpan Transaksi ✨');
+      return;
+    }
+
+    void (async () => {
+      try {
+        await addTransaction({
+          title: draft.title || draft.category,
+          amount: draft.amount,
+          type: 'expense',
+          category: draft.category,
+          walletId: draft.walletId,
+          date: draft.date,
+          ...(draft.note ? { note: draft.note } : {}),
+          ...(draft.receiptImage ? { receiptImage: draft.receiptImage } : {}),
+        });
+        setTxTitle('');
+        setTxAmount('');
+        setTxNote('');
+        setTxReceiptImage('');
+        setTxToolPanel('none');
+        setSplitEnabled(false);
+        setModalOpen(false);
+      } catch (err: unknown) {
+        setErrorNotif(
+          err instanceof Error ? err.message : 'Gagal menyimpan hasil scan struk ke server.',
+        );
+      }
+    })();
+  }
+
+  async function handleReceiptScanSplit(draft: ReceiptScanSplitDraft) {
+    try {
+      await addTransactionsBatch(
+        draft.items.map((item, idx) => ({
+          title: item.name.slice(0, 60) || draft.merchant || 'Item Struk',
+          amount: item.price,
+          type: 'expense' as const,
+          category: item.category,
+          walletId: draft.walletId,
+          date: draft.date,
+          note: draft.merchant ? `Pecah struk: ${draft.merchant}` : 'Pecah struk',
+          ...(idx === 0 && draft.receiptImage ? { receiptImage: draft.receiptImage } : {}),
+        })),
+      );
+      setReceiptScanOpen(false);
+      setModalOpen(false);
+    } catch (err: unknown) {
+      setErrorNotif(err instanceof Error ? err.message : 'Gagal memecah struk menjadi transaksi.');
+    }
   }
 
   async function updateTransaction(txId: string, updatedFields: Omit<Transaction, 'id'>) {
@@ -5723,6 +5833,19 @@ export function App() {
             {!tourPreviewTxModal && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {!editingTxId && txType === 'expense' && (
+                    <button
+                      type="button"
+                      onClick={() => setReceiptScanOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border-2 border-[#FFB7D5] bg-white text-[#9D174D] shadow-[0_2px_0_#FFB7D5] hover:bg-[#FFF0F6] transition"
+                    >
+                      <Sparkles className="w-3 h-3 text-[#DB2777]" />
+                      Scan Struk AI
+                      <span className="ml-0.5 px-1 rounded-full bg-[#FFE4F1] text-[8.5px] font-black uppercase tracking-wide">
+                        baru
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -6118,6 +6241,27 @@ export function App() {
             </div>
           </form>
         </div>
+      )}
+
+      {receiptScanOpen && (
+        <ReceiptScanModal
+          open={receiptScanOpen}
+          onClose={() => setReceiptScanOpen(false)}
+          categories={Array.from(
+            new Set(['Makan', 'Jajan', 'Transport', 'Keperluan', 'Game', ...customCategories.expense]),
+          )}
+          wallets={wallets}
+          defaultWalletId={
+            wallets.some((w) => w.id === txWalletId) ? txWalletId : wallets[0]?.id || ''
+          }
+          defaultCategory={txCategory}
+          userId={user ? user.uid : null}
+          aiEnabled={systemControl.aiReceiptScanEnabled}
+          dailyLimit={systemControl.aiReceiptDailyLimit}
+          saving={isSavingRecord}
+          onApplySingle={handleReceiptScanSingle}
+          onApplySplit={handleReceiptScanSplit}
+        />
       )}
 
       {previewReceiptUrl && (
