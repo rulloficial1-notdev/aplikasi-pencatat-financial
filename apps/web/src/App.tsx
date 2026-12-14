@@ -4,7 +4,6 @@ import {
   Award,
   Bell,
   Briefcase,
-  Calculator,
   Camera,
   Check,
   ChevronDown,
@@ -31,7 +30,6 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
-  Tag,
   Target,
   Trash2,
   User as UserIcon,
@@ -98,17 +96,13 @@ import {
   computeSplitBill,
   computeStreakAndBadges,
   computeUnlockedBalance,
-  convertForeignToIdr,
-  evaluateQuickCalculator,
   filterTransactions,
-  FOREIGN_CURRENCY_RATES,
   getCurrentMonthKey,
   maskMoneyDisplay,
   parseBankNotificationText,
   processDueRecurringRules,
   validateBackupPayload,
   validateBudgetUsage,
-  type ForeignCurrencyCode,
   type ParsedBankDraft,
 } from './lib/financeMath';
 import {
@@ -935,11 +929,7 @@ export function App() {
   const [txSelectMode, setTxSelectMode] = useState(false);
   const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
   const [txVisibleCount, setTxVisibleCount] = useState(15);
-  const [txToolPanel, setTxToolPanel] = useState<'none' | 'calc' | 'fx' | 'split'>('none');
-  const [calcExpr, setCalcExpr] = useState('');
-  const [fxCurrency, setFxCurrency] = useState<ForeignCurrencyCode>('USD');
-  const [fxAmount, setFxAmount] = useState('');
-  const [fxRate, setFxRate] = useState(String(FOREIGN_CURRENCY_RATES.USD.defaultRate));
+  const [txToolPanel, setTxToolPanel] = useState<'none' | 'split'>('none');
   const [splitEnabled, setSplitEnabled] = useState(false);
   const [splitPeople, setSplitPeople] = useState('2');
   const [splitPersonName, setSplitPersonName] = useState('');
@@ -1435,8 +1425,8 @@ export function App() {
   const [txCategory, setTxCategory] = useState('Makan');
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [txNote, setTxNote] = useState('');
+  // Tag tidak lagi bisa dibuat dari UI; state ini hanya menjaga tag lama tetap utuh saat transaksi diedit.
   const [txTags, setTxTags] = useState<string[]>([]);
-  const [txTagInput, setTxTagInput] = useState('');
   const [txReceiptImage, setTxReceiptImage] = useState('');
   const [txWalletId, setTxWalletId] = useState(INITIAL_WALLETS[0].id);
   const [txToWalletId, setTxToWalletId] = useState(INITIAL_WALLETS[1].id);
@@ -1603,7 +1593,6 @@ export function App() {
       setTxAmount('');
       setTxNote('');
       setTxTags([]);
-      setTxTagInput('');
       setTxReceiptImage('');
       setTxCategory(action === 'income' ? 'Gaji' : 'Makan');
       setTxDate(new Date().toISOString().slice(0, 10));
@@ -1822,7 +1811,6 @@ export function App() {
     setTxDate(tx.date);
     setTxNote(tx.note || '');
     setTxTags(Array.isArray(tx.tags) ? tx.tags : []);
-    setTxTagInput('');
     setTxReceiptImage(tx.receiptImage || '');
     setTxToolPanel('none');
     setSplitEnabled(false);
@@ -1965,13 +1953,10 @@ export function App() {
       setTxAmount('');
       setTxNote('');
       setTxTags([]);
-      setTxTagInput('');
       setTxReceiptImage('');
       setTxToolPanel('none');
       setSplitEnabled(false);
       setSplitPersonName('');
-      setCalcExpr('');
-      setFxAmount('');
       setModalOpen(false);
     } catch (err: unknown) {
       setErrorNotif(err instanceof Error ? err.message : 'Gagal menyimpan transaksi ke server.');
@@ -4020,6 +4005,8 @@ export function App() {
               setEditingTxId(null);
               setTxTitle('');
               setTxAmount('');
+              setTxNote('');
+              setTxTags([]);
               setTxReceiptImage('');
               setModalOpen(true);
             }}
@@ -6334,7 +6321,7 @@ export function App() {
               </div>
             )}
 
-            {/* Alat Bantu Lucu: Kalkulator Mini, Kurs Asing, Patungan */}
+            {/* Alat Bantu: Scan Struk AI & Patungan */}
             {!tourPreviewTxModal && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -6351,34 +6338,6 @@ export function App() {
                       </span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTxToolPanel((prev) => (prev === 'calc' ? 'none' : 'calc'))
-                    }
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
-                      txToolPanel === 'calc'
-                        ? 'bg-[#EBF5FF] border-[#1E3A5F] text-[#1E3A5F]'
-                        : 'bg-[#F8FCFF] border-[#B8E0F6] text-[#0369A1]'
-                    }`}
-                  >
-                    <Calculator className="w-3 h-3" />
-                    Kalkulator Mini
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTxToolPanel((prev) => (prev === 'fx' ? 'none' : 'fx'))
-                    }
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
-                      txToolPanel === 'fx'
-                        ? 'bg-[#FFF9E6] border-[#1E3A5F] text-[#1E3A5F]'
-                        : 'bg-[#FFF9E6]/70 border-[#B8E0F6] text-[#1E3A5F]'
-                    }`}
-                  >
-                    <ArrowLeftRight className="w-3 h-3 text-[#0369A1]" />
-                    Kurs Asing
-                  </button>
                   {txType === 'expense' && !editingTxId && (
                     <button
                       type="button"
@@ -6398,140 +6357,6 @@ export function App() {
                     </button>
                   )}
                 </div>
-
-                {txToolPanel === 'calc' && (
-                  <div className="rounded-2xl bg-[#F4FAFF] border-2 border-[#B8E0F6] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-[#1E3A5F]">
-                        Kalkulator Cepat (contoh: 25000*2+5000)
-                      </span>
-                      {evaluateQuickCalculator(calcExpr) !== null && (
-                        <span className="text-[11px] font-black text-[#0369A1]">
-                          = {formatRupiah(evaluateQuickCalculator(calcExpr) || 0)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        placeholder="25000+15000*2"
-                        value={calcExpr}
-                        onChange={(e) => setCalcExpr(e.target.value)}
-                        className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const res = evaluateQuickCalculator(calcExpr);
-                          if (res === null || res <= 0) {
-                            setErrorNotif('Rumus kalkulator belum valid atau hasilnya 0.');
-                            return;
-                          }
-                          setTxAmount(formatNominalInput(String(res)));
-                          setTxToolPanel('none');
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-[#1E3A5F] text-white text-[11px] font-bold shrink-0"
-                      >
-                        Pakai
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {['+', '-', '*', '/', '(', ')', 'C'].map((op) => (
-                        <button
-                          key={op}
-                          type="button"
-                          onClick={() =>
-                            setCalcExpr((prev) => (op === 'C' ? '' : `${prev}${op}`))
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-white border border-[#B8E0F6] text-[11px] font-extrabold text-[#1E3A5F]"
-                        >
-                          {op === '*' ? '×' : op === '/' ? '÷' : op}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {txToolPanel === 'fx' && (
-                  <div className="rounded-2xl bg-[#FFF9E6] border-2 border-[#B8E0F6] p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-extrabold text-[#1E3A5F]">
-                        Konversi Mata Uang Asing → Rp
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {(Object.keys(FOREIGN_CURRENCY_RATES) as ForeignCurrencyCode[]).map(
-                          (code) => (
-                            <button
-                              key={code}
-                              type="button"
-                              onClick={() => {
-                                setFxCurrency(code);
-                                setFxRate(String(FOREIGN_CURRENCY_RATES[code].defaultRate));
-                              }}
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                fxCurrency === code
-                                  ? 'bg-[#1E3A5F] border-[#1E3A5F] text-white'
-                                  : 'bg-white border-[#B8E0F6] text-[#0369A1]'
-                              }`}
-                            >
-                              {code}
-                            </button>
-                          ),
-                        )}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="number"
-                        step="any"
-                        placeholder={`Jumlah ${fxCurrency}`}
-                        value={fxAmount}
-                        onChange={(e) => setFxAmount(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
-                      />
-                      <input
-                        type="number"
-                        step="any"
-                        placeholder="Kurs Rp"
-                        value={fxRate}
-                        onChange={(e) => setFxRate(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#B8E0F6] text-xs font-bold text-[#1E3A5F]"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#0369A1]">
-                        Estimasi:{' '}
-                        {formatRupiah(
-                          convertForeignToIdr(
-                            parseFloat(fxAmount) || 0,
-                            parseFloat(fxRate) || FOREIGN_CURRENCY_RATES[fxCurrency].defaultRate,
-                          ),
-                        )}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const converted = convertForeignToIdr(
-                            parseFloat(fxAmount) || 0,
-                            parseFloat(fxRate) || FOREIGN_CURRENCY_RATES[fxCurrency].defaultRate,
-                          );
-                          if (converted <= 0) {
-                            setErrorNotif('Masukkan nominal mata uang asing lebih dari 0.');
-                            return;
-                          }
-                          setTxAmount(formatNominalInput(String(converted)));
-                          if (!txNote.trim()) {
-                            setTxNote(`${fxAmount} ${fxCurrency} @ Rp ${fxRate}`);
-                          }
-                          setTxToolPanel('none');
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-[#1E3A5F] text-white text-[11px] font-bold"
-                      >
-                        Pakai ke Nominal
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 {txToolPanel === 'split' && txType === 'expense' && !editingTxId && (
                   <div className="rounded-2xl bg-[#FFF0F6] border-2 border-[#FFB7D5] p-3 space-y-2">
@@ -6613,86 +6438,6 @@ export function App() {
               />
             </div>
 
-            {/* Catatan Tambahan */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">Catatan (Opsional)</label>
-              <input
-                type="text"
-                placeholder="Misal: Bayar bareng teman"
-                value={txNote}
-                onChange={(e) => setTxNote(e.target.value)}
-                className="w-full px-4 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-[#1E3A5F] focus:outline-none focus:ring-2 focus:ring-sky-200 focus:border-sky-300"
-              />
-            </div>
-
-            {/* Tag / Label Warna */}
-            {!tourPreviewTxModal && (
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1">
-                  <Tag className="w-3 h-3 text-[#DB2777]" />
-                  <span>Tag / Label (Opsional)</span>
-                </label>
-                <div className="flex flex-wrap gap-1">
-                  {['keluarga', 'kantor', 'liburan', 'wajib', 'hobi'].map((preset) => {
-                    const active = txTags.includes(preset);
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() =>
-                          setTxTags((prev) =>
-                            active ? prev.filter((t) => t !== preset) : [...prev, preset].slice(0, 6),
-                          )
-                        }
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${
-                          active
-                            ? 'bg-[#DB2777] text-white border-[#DB2777]'
-                            : 'bg-[#FFF0F6] text-[#9D174D] border-[#FFB7D5]'
-                        }`}
-                      >
-                        #{preset}
-                      </button>
-                    );
-                  })}
-                  {txTags
-                    .filter((t) => !['keluarga', 'kantor', 'liburan', 'wajib', 'hobi'].includes(t))
-                    .map((customTg) => (
-                      <button
-                        key={customTg}
-                        type="button"
-                        onClick={() => setTxTags((prev) => prev.filter((t) => t !== customTg))}
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#DB2777] text-white border-[#DB2777]"
-                      >
-                        #{customTg} ×
-                      </button>
-                    ))}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="#tagkustom..."
-                    value={txTagInput}
-                    onChange={(e) => setTxTagInput(e.target.value)}
-                    className="flex-1 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-[#1E3A5F]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const clean = txTagInput.trim().replace(/^#/, '').slice(0, 20);
-                      if (!clean) return;
-                      if (!txTags.includes(clean)) {
-                        setTxTags((prev) => [...prev, clean].slice(0, 6));
-                      }
-                      setTxTagInput('');
-                    }}
-                    className="px-2.5 py-1 rounded-xl bg-[#FFF0F6] border border-[#FFB7D5] text-[10.5px] font-bold text-[#9D174D]"
-                  >
-                    + Tag
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Lampiran Foto Struk / Nota */}
             {!tourPreviewTxModal && (
             <div className="space-y-1.5">
@@ -6750,29 +6495,24 @@ export function App() {
             )}
 
             {/* Tanggal & Dompet / Metode */}
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Tanggal</label>
-                  <input
-                    type="date"
-                    value={txDate}
-                    onChange={(e) => setTxDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E3A5F]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Dompet / Metode</label>
-                  <WalletSelect
-                    wallets={wallets}
-                    value={txWalletId}
-                    onChange={setTxWalletId}
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Tanggal</label>
+                <input
+                  type="date"
+                  value={txDate}
+                  onChange={(e) => setTxDate(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E3A5F]"
+                />
               </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF5FF] border border-[#B8E0F6] text-[11px] font-semibold text-[#1E3A5F]">
-                <span>Hari: {formatHariTanggal(txDate)}</span>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Dompet / Metode</label>
+                <WalletSelect
+                  wallets={wallets}
+                  value={txWalletId}
+                  onChange={setTxWalletId}
+                />
               </div>
             </div>
 

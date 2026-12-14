@@ -13,7 +13,6 @@ import {
   computeStreakAndBadges,
   computeUnlockedBalance,
   convertForeignToIdr,
-  evaluateQuickCalculator,
   filterTransactions,
   filterTransactionsByDateRange,
   filterTransactionsByPeriod,
@@ -33,6 +32,8 @@ import {
   normalizeAiReceipt,
   parseIndonesianAmount,
   parseReceiptText,
+  prepareReceiptItems,
+  receiptItemCoverage,
   summarizeReceiptItems,
 } from '../apps/web/src/lib/receiptParser.ts';
 
@@ -293,11 +294,7 @@ test('computeMonthlyInsights computes delta vs last month, top category, and dai
   assert.equal(res.dailySafeSpend, 50000);
 });
 
-test('evaluateQuickCalculator, convertForeignToIdr, and computeSplitBill compute accurate values', () => {
-  assert.equal(evaluateQuickCalculator('25000*2 + 10000/2'), 55000);
-  assert.equal(evaluateQuickCalculator('(15.000 + 5.000) * 3'), 60000);
-  assert.equal(evaluateQuickCalculator('alert(1)'), null);
-
+test('convertForeignToIdr and computeSplitBill compute accurate values', () => {
   assert.equal(convertForeignToIdr(10, 16200), 162000);
   assert.equal(convertForeignToIdr(0, 12050), 0);
 
@@ -442,6 +439,47 @@ test('buildSplitItems distributes tax proportionally and keeps the exact total',
   assert.equal(split.length, 3);
   assert.equal(split.reduce((a, c) => a + c.price, 0), 44000);
   assert.deepEqual(buildSplitItems({ items: [], total: 1000 }), []);
+});
+
+test('prepareReceiptItems keeps the receipt total exact for all or a subset of items', () => {
+  const items = [
+    { name: 'Nasi Goreng', qty: 1, price: 25000, category: 'Makan' },
+    { name: 'Es Teh', qty: 2, price: 10000, category: 'Jajan' },
+    { name: 'Kerupuk', qty: 1, price: 5000, category: 'Jajan' },
+  ];
+
+  const all = prepareReceiptItems(items, 44000);
+  assert.equal(all.length, 3);
+  assert.equal(all.reduce((a, c) => a + c.price, 0), 44000);
+
+  // Hanya 2 item dipilih: selisih total dibagi proporsional ke item itu saja,
+  // dan jumlahnya tetap sama dengan total struk.
+  const picked = prepareReceiptItems(items, 44000, [0, 1]);
+  assert.equal(picked.length, 2);
+  assert.equal(picked.reduce((a, c) => a + c.price, 0), 44000);
+
+  assert.deepEqual(prepareReceiptItems([], 1000), []);
+  assert.deepEqual(prepareReceiptItems(items, 0), []);
+});
+
+test('receiptItemCoverage flags whether the read items add up to the receipt total', () => {
+  const items = [{ price: 25000 }, { price: 15000 }];
+
+  const exact = receiptItemCoverage(items, 40000);
+  assert.equal(exact.itemsTotal, 40000);
+  assert.equal(exact.diff, 0);
+  assert.equal(exact.matches, true);
+
+  const withTax = receiptItemCoverage(items, 44000);
+  assert.equal(withTax.diff, 4000);
+  assert.equal(withTax.matches, true);
+
+  const broken = receiptItemCoverage(items, 90000);
+  assert.equal(broken.matches, false);
+  assert.ok(broken.ratio < 0.5);
+
+  const empty = receiptItemCoverage([], 0);
+  assert.equal(empty.matches, false);
 });
 
 test('guessWalletId maps payment methods to the closest wallet', () => {

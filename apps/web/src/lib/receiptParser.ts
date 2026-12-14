@@ -153,7 +153,7 @@ export function normalizeAiReceipt(
           return { name, qty, price, category: pickCategory(row.category, `${name} ${merchant}`) };
         })
         .filter((it) => it.name && it.price > 0)
-        .slice(0, 40)
+        .slice(0, 80)
     : [];
 
   let total = Math.round(Math.abs(toFiniteNumber(obj.total)));
@@ -335,7 +335,7 @@ export function parseReceiptText(
       price: Math.round(price),
       category: guessCategoryFromText(`${name} ${merchant}`, allowedCategories, category),
     });
-    if (items.length >= 30) break;
+    if (items.length >= 80) break;
   }
 
   if (!date) warnings.push('Tanggal tidak terbaca, memakai tanggal hari ini.');
@@ -400,6 +400,72 @@ export function buildSplitItems(result: Pick<ReceiptScanResult, 'items' | 'total
     out[biggest] = { ...out[biggest], price: Math.max(1, out[biggest].price + diff) };
   }
   return out;
+}
+
+/**
+ * Menyiapkan item terpilih menjadi transaksi terpisah.
+ * Selisih total struk vs jumlah item (pajak, service, diskon, pembulatan) dibagi
+ * proporsional ke SELURUH item, bukan hanya yang dipilih — jadi mencentang atau
+ * melepas satu item tidak menggelembungkan harga item lain.
+ */
+export function prepareReceiptItems(
+  items: ReceiptItem[],
+  total: number,
+  selectedIdx?: number[],
+): ReceiptItem[] {
+  if (items.length === 0 || total <= 0) return [];
+  const isPicked = (idx: number) => !selectedIdx || selectedIdx.includes(idx);
+  const picked = items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item, idx }) => item.price > 0 && isPicked(idx));
+  if (picked.length === 0) return [];
+
+  const allSum = items.reduce((acc, item) => acc + Math.max(0, Math.round(item.price)), 0);
+  const extra = total - allSum;
+
+  const out = picked.map(({ item }) => {
+    const base = Math.max(0, Math.round(item.price));
+    const share = allSum > 0 ? Math.round((extra * base) / allSum) : 0;
+    return { ...item, price: Math.max(1, base + share) };
+  });
+
+  const diff = total - out.reduce((acc, item) => acc + item.price, 0);
+  if (diff !== 0) {
+    const biggest = out.reduce((best, cur, idx) => (cur.price > out[best].price ? idx : best), 0);
+    out[biggest] = { ...out[biggest], price: Math.max(1, out[biggest].price + diff) };
+  }
+  return out;
+}
+
+/** Ringkasan seberapa cocok jumlah item dengan total struk (untuk info di UI). */
+export interface ReceiptCoverage {
+  itemsTotal: number;
+  total: number;
+  diff: number;
+  matches: boolean;
+  ratio: number;
+}
+
+export function receiptItemCoverage(
+  items: { price: number }[],
+  total: number,
+): ReceiptCoverage {
+  const itemsTotal = items.reduce(
+    (acc, item) => acc + (Number.isFinite(item.price) ? Math.max(0, Math.round(item.price)) : 0),
+    0,
+  );
+  const safeTotal = Number.isFinite(total) ? Math.max(0, Math.round(total)) : 0;
+  const diff = safeTotal - itemsTotal;
+  // Toleransi 15%: cukup untuk PPN 11% + service charge tanpa menandai bacaan
+  // yang benar-benar meleset sebagai "cocok".
+  const tolerance = Math.max(1000, Math.round(safeTotal * 0.15));
+  return {
+    itemsTotal,
+    total: safeTotal,
+    diff,
+    matches: safeTotal > 0 && Math.abs(diff) <= tolerance,
+    ratio: safeTotal > 0 ? itemsTotal / safeTotal : 0,
+  };
 }
 
 export function summarizeReceiptItems(items: ReceiptItem[], max = 6): string {

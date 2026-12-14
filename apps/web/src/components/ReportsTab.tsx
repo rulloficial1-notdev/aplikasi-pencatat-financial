@@ -4,7 +4,6 @@ import {
   Download,
   FileJson,
   Sparkles,
-  Tag,
   TrendingDown,
   TrendingUp,
   Upload,
@@ -51,7 +50,6 @@ export function ReportsTab({
   const [customMonth, setCustomMonth] = useState<string>(() => getCurrentMonthKey());
   const [rangeStart, setRangeStart] = useState<string>(() => `${getCurrentMonthKey()}-01`);
   const [rangeEnd, setRangeEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
-  const [tagFilter, setTagFilter] = useState<string>('all');
   const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
   const [reviewYear, setReviewYear] = useState<string>(() => String(new Date().getFullYear()));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -146,16 +144,6 @@ export function ReportsTab({
     a.click();
   };
 
-  const availableTags = useMemo(() => {
-    const set = new Set<string>();
-    for (const tx of transactions) {
-      for (const t of tx.tags || []) {
-        if (t.trim()) set.add(t.trim());
-      }
-    }
-    return Array.from(set);
-  }, [transactions]);
-
   const activeMonthKey = useMemo(() => {
     if (periodMode === 'this_month') return getCurrentMonthKey();
     if (periodMode === 'last_month') return getPreviousMonthKey();
@@ -178,13 +166,10 @@ export function ReportsTab({
   }, [periodMode, customMonth, rangeStart, rangeEnd]);
 
   const filteredTx = useMemo(() => {
-    const base =
-      periodMode === 'range'
-        ? filterTransactionsByDateRange(transactions, rangeStart, rangeEnd)
-        : filterTransactionsByPeriod(transactions, activeMonthKey);
-    if (tagFilter === 'all') return base;
-    return base.filter((t) => (t.tags || []).some((tg) => tg.toLowerCase() === tagFilter.toLowerCase()));
-  }, [transactions, periodMode, activeMonthKey, rangeStart, rangeEnd, tagFilter]);
+    return periodMode === 'range'
+      ? filterTransactionsByDateRange(transactions, rangeStart, rangeEnd)
+      : filterTransactionsByPeriod(transactions, activeMonthKey);
+  }, [transactions, periodMode, activeMonthKey, rangeStart, rangeEnd]);
 
   const periodIncome = useMemo(
     () => filteredTx.filter((t) => t.type === 'income').reduce((a, c) => a + c.amount, 0),
@@ -339,40 +324,6 @@ export function ReportsTab({
             </div>
           )}
         </div>
-
-        {availableTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-400">
-              <Tag className="w-3 h-3" />
-              Tag:
-            </span>
-            <button
-              type="button"
-              onClick={() => setTagFilter('all')}
-              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
-                tagFilter === 'all'
-                  ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
-                  : 'bg-[#F8FCFF] text-[#0369A1] border-[#B8E0F6]'
-              }`}
-            >
-              Semua Tag
-            </button>
-            {availableTags.map((tg) => (
-              <button
-                key={tg}
-                type="button"
-                onClick={() => setTagFilter(tg)}
-                className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
-                  tagFilter === tg
-                    ? 'bg-[#DB2777] text-white border-[#DB2777]'
-                    : 'bg-[#FFF0F6] text-[#9D174D] border-[#FFB7D5]'
-                }`}
-              >
-                #{tg}
-              </button>
-            ))}
-          </div>
-        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div className="relative p-4 rounded-2xl bg-[#EBF5FF] border border-[#B8E0F6] overflow-hidden">
