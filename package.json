@@ -10,6 +10,8 @@
     "dev:web": "npm run dev -w @catatku/web",
     "build:web": "npm run build -w @catatku/web",
     "test": "node --test scripts/finance.test.mjs",
-    "check": "node scripts/check-catatanku.mjs"
+    "check": "node scripts/check-catatanku.mjs",
+    "deploy:web": "npm run test && npm run build:web && npx --yes wrangler@4 pages deploy apps/web/dist --project-name=catatanku-id --branch=main --commit-dirty=true",
+    "deploy:web:preview": "npm run build:web && npx --yes wrangler@4 pages deploy apps/web/dist --project-name=catatanku-id --branch=preview --commit-dirty=true"
   }
 }
