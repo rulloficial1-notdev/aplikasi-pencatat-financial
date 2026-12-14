@@ -5,10 +5,11 @@ name: Deploy Web to Cloudflare Pages (Catatanku ID)
 # deploy dilakukan lewat Wrangler seperti dokumentasi "Direct Upload with CI".
 #
 # Secret yang dibutuhkan (Settings -> Secrets and variables -> Actions):
-#   CLOUDFLARE_API_TOKEN  token dengan izin Account > Cloudflare Pages > Edit
-#   CLOUDFLARE_ACCOUNT_ID f28e38184558f72fa18afce49b457ff3
+#   CLOUDFLARE_API_TOKEN   token dengan izin Account > Cloudflare Pages > Edit
+#   CLOUDFLARE_ACCOUNT_ID  f28e38184558f72fa18afce49b457ff3
 #
-# Tanpa CLOUDFLARE_API_TOKEN workflow ini hanya memberi peringatan, tidak gagal.
+# PENTING: token tersebut TIDAK boleh memakai "Client IP Address Filtering",
+# karena runner GitHub memakai IP yang berubah-ubah (error 9109).
 
 on:
   push:
@@ -44,16 +45,36 @@ jobs:
       - name: Build web
         run: npm run build:web
 
+      # Cek token sebelum deploy: build tetap hijau kalau sekadar kredensial
+      # belum siap, tapi deploy gagal yang sebenarnya tetap ditandai merah.
       - name: Check Cloudflare credentials
         id: creds
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$CF_TOKEN" ]; then
+          if [ -z "$CF_TOKEN" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "reason=missing" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLOUDFLARE_API_TOKEN belum diset. Build sukses tapi tidak di-deploy."
+            exit 0
+          fi
+
+          code=$(curl -s -o /tmp/cf-check.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT")
+
+          if [ "$code" = "200" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "reason=ok" >> "$GITHUB_OUTPUT"
+          elif grep -q '9109' /tmp/cf-check.json 2>/dev/null; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "reason=ip" >> "$GITHUB_OUTPUT"
+            echo "::warning::Token Cloudflare dibatasi Client IP Address Filtering (error 9109). Hapus filter IP di dashboard (My Profile > API Tokens > Edit) supaya runner GitHub bisa deploy."
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::CLOUDFLARE_API_TOKEN belum diset. Build sukses tapi tidak di-deploy. Tambahkan secret lalu jalankan ulang workflow ini."
+            echo "reason=auth" >> "$GITHUB_OUTPUT"
+            echo "::warning::Token Cloudflare ditolak dari runner (HTTP $code). Cek izin 'Account > Cloudflare Pages > Edit'."
           fi
 
       - name: Deploy to Cloudflare Pages
@@ -69,13 +90,15 @@ jobs:
 
       - name: Summary
         run: |
+          case "${{ steps.creds.outputs.reason }}" in
+            ok)      note="deployed ke https://catatanku-id-52v.pages.dev" ;;
+            missing) note="**dilewati** — secret CLOUDFLARE_API_TOKEN belum diset" ;;
+            ip)      note="**dilewati** — token dibatasi Client IP Address Filtering (error 9109). Hapus filter IP pada token." ;;
+            *)       note="**dilewati** — token ditolak runner. Cek izin *Account > Cloudflare Pages > Edit*." ;;
+          esac
           {
             echo "### Deploy Web"
             echo ""
             echo "- Commit: \`${GITHUB_SHA::7}\`"
-            if [ "${{ steps.creds.outputs.ready }}" = "true" ]; then
-              echo "- Status: deployed ke https://catatanku-id-52v.pages.dev"
-            else
-              echo "- Status: **dilewati** (CLOUDFLARE_API_TOKEN belum diset)"
-            fi
+            echo "- Status: $note"
           } >> "$GITHUB_STEP_SUMMARY"

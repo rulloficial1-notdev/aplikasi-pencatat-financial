@@ -30,3 +30,24 @@ Uji cepat logika parser (tanpa browser):
 ```bash
 npm test
 ```
+
+## Deploy Web
+
+Project Pages `catatanku-id` bertipe **Direct Upload**, jadi deploy lewat Wrangler
+(project seperti ini tidak bisa di-connect ke Git integration).
+
+```bash
+npm run deploy:web           # test + build + deploy produksi
+npm run deploy:web:preview   # deploy ke branch preview
+```
+
+Otomatis via CI: `.github/workflows/deploy-web.yml` menjalankan test, build, lalu
+deploy setiap push ke `main`. Butuh dua secret repo:
+
+| Secret | Isi |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Token dengan izin **Account → Cloudflare Pages → Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | `f28e38184558f72fa18afce49b457ff3` |
+
+Token tersebut **tidak boleh** memakai *Client IP Address Filtering* — runner GitHub
+memakai IP dinamis dan akan ditolak dengan `error 9109`.
