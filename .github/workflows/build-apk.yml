@@ -1,22 +1,55 @@
 name: Build Android APK (Catatanku ID)
 
+# APK hanya dibangun saat kamu push tag rilis (contoh: v2.0.15), supaya nomor
+# versi tidak pernah menimpa APK dengan isi kode yang berbeda. Push biasa ke
+# main TIDAK memicu build APK.
+#
+# Alur rilis APK:
+#   1. Naikkan versionName + versionCode di apps/web/android/app/build.gradle
+#   2. Samakan CURRENT_APP_VERSION_NAME / CODE di apps/web/src/lib/appUpdater.ts
+#   3. git commit, lalu: git tag v2.0.15 && git push origin v2.0.15
+#
+# Bisa juga dijalankan manual dari tab Actions (versi dibaca dari build.gradle).
+
 on:
   push:
-    branches: [ main ]
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Read version
+        id: meta
+        run: |
+          GRADLE=apps/web/android/app/build.gradle
+          CODE=$(grep -m1 'versionCode' "$GRADLE" | sed -E 's/[^0-9]//g')
+          NAME=$(grep -m1 'versionName' "$GRADLE" | sed -E 's/.*"([^"]+)".*/\1/')
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$NAME"
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "Versi APK: v$VERSION (versionCode $CODE)"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '24'
 
@@ -59,31 +92,45 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Catatanku-ID-apk
+          name: Catatanku-ID-apk-v${{ steps.meta.outputs.version }}
           path: /tmp/catatanku-built.apk
 
-      - name: Prepare Release APK
+      - name: Prepare release files
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          cp /tmp/catatanku-built.apk catatanku-id-v2.0.14.apk
+          cp /tmp/catatanku-built.apk "catatanku-id-v$VERSION.apk"
           cp /tmp/catatanku-built.apk catatan-id.apk
 
-      - name: Update Latest GitHub Release
+      - name: Prepare release body
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          CODE: ${{ steps.meta.outputs.code }}
+        run: |
+          NOTES="docs/release-notes/v$VERSION.md"
+          if [ -f "$NOTES" ]; then
+            cat "$NOTES" > /tmp/body.md
+          else
+            echo "Pembaruan Catatanku ID v$VERSION [versionCode:$CODE]" > /tmp/body.md
+            echo "" >> /tmp/body.md
+            echo "Perbaikan bug dan peningkatan fitur terbaru. Lihat riwayat commit untuk detail." >> /tmp/body.md
+          fi
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         with:
-          tag_name: v2.0.14
-          name: Catatanku ID v2.0.14
-          body: |
-            Pembaruan Catatanku ID v2.0.14 [versionCode:16]
-            - Sinkronisasi warna Mode Gelap (Dark Mode) menyeluruh dari Navbar, Bottom Bar, Sidebar, Kartu, Modal, hingga Tombol & Teks aksen
-            - Perbaikan responsivitas layar kecil (320px-360px) pada Navbar atas, saldo Dompet, & kartu ringkasan Laporan
-            - Kartu Panduan interaktif kini jauh lebih ringkas dan nyaman di HP dengan pratinjau visual opsional
-            - Penanganan edge case: penjaga batas 1 MB Firestore & kompresi foto struk, jeda 30 detik jika salah PIN 5x, & perbaikan impor transfer CSV
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: Catatanku ID v${{ steps.meta.outputs.version }}
+          body_path: /tmp/body.md
           make_latest: "true"
           files: |
-            catatanku-id-v2.0.14.apk
+            catatanku-id-v${{ steps.meta.outputs.version }}.apk
             catatan-id.apk
 
-      - name: Mark v2.0.14 as Latest Release
+      - name: Mark release as Latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v2.0.14 --latest
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: gh release edit "v$VERSION" --latest

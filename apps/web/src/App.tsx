@@ -182,6 +182,7 @@ import {
   parseNominal,
   QUICK_TEMPLATES,
 } from './data/initialData';
+import { APP_VERSION_NAME } from './lib/appVersion';
 import type {
   CustomCategoriesConfig,
   DebtItem,
@@ -1550,7 +1551,7 @@ export function App() {
       const detail = (ev as CustomEvent<{ upToDate?: boolean; versionName?: string }>).detail;
       if (detail?.upToDate) {
         setPlayPopupDing(false);
-        setSaveNotif(`Catatanku ID v${detail.versionName || '2.0.13'} sudah versi terbaru!`);
+        setSaveNotif(`Catatanku ID v${detail.versionName || APP_VERSION_NAME} sudah versi terbaru!`);
       }
     };
     window.addEventListener('catatanku-update-checked', onChecked);
@@ -4525,7 +4526,7 @@ export function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-[#1E3A5F] text-base leading-tight">Akun Saya</h4>
-                  <p className="text-[11px] text-slate-400">Profil & Dompet • v2.0.13</p>
+                  <p className="text-[11px] text-slate-400">Profil &amp; Dompet • v{APP_VERSION_NAME}</p>
                 </div>
               </div>
               <button

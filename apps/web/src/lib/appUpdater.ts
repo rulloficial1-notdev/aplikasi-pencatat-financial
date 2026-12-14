@@ -2,6 +2,11 @@ import { type PluginListenerHandle } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import {
+  APP_APK_FALLBACK_URL,
+  APP_VERSION_CODE,
+  APP_VERSION_NAME,
+} from './appVersion';
+import {
   CHANNEL_CUSTOM_AUDIO,
   CHANNEL_TTS_SILENT,
   NOTIFICATION_ICON_COLOR,
@@ -10,15 +15,13 @@ import {
 } from './notifications';
 import { CatatankuExport } from './catatankuExportPlugin';
 
-export const CURRENT_APP_VERSION_NAME = '2.0.13';
-export const CURRENT_APP_VERSION_CODE = 15;
+export const CURRENT_APP_VERSION_NAME = APP_VERSION_NAME;
+export const CURRENT_APP_VERSION_CODE = APP_VERSION_CODE;
 export const UPDATE_PROGRESS_NOTIF_ID = 950;
 
 const SKIPPED_VERSION_STORAGE_KEY = 'catatku_skipped_update_version_code_v1';
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const DEFAULT_APK_FALLBACK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.13/catatanku-id-v2.0.13.apk';
 
 export interface AppVersionInfo {
   versionName: string;
@@ -226,7 +229,7 @@ async function fetchReleaseFromGithub(): Promise<ReleaseUpdateInfo | null> {
 
       const explicitCode = parseVersionCodeFromText(data.body || '');
       const versionCode = deriveVersionCode(detectedVersion, explicitCode);
-      const apkUrl = apkAsset?.browser_download_url || DEFAULT_APK_FALLBACK_URL;
+      const apkUrl = apkAsset?.browser_download_url || APP_APK_FALLBACK_URL;
 
       const candidate: ReleaseUpdateInfo = {
         versionName: detectedVersion,

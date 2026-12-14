@@ -1,6 +1,7 @@
 import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db } from './firebase';
 import { isNativeCapacitor } from './notifications';
+import { APP_VERSION_NAME } from './appVersion';
 
 export interface AppErrorLogEntry {
   id: string;
@@ -14,7 +15,7 @@ export interface AppErrorLogEntry {
   createdAt: number;
 }
 
-const APP_VERSION = '2.0.14';
+const APP_VERSION = APP_VERSION_NAME;
 const reportedKeys = new Set<string>();
 let globalListenersAttached = false;
 

@@ -11,13 +11,13 @@ import {
   subscribeSystemControl,
   type SystemControlConfig,
 } from '../lib/systemControl';
+import { APP_APK_FALLBACK_URL, APP_APK_FILE_NAME, APP_VERSION_NAME } from '../lib/appVersion';
 
 const RELEASES_LIST_API =
   'https://api.github.com/repos/rulloficial1-notdev/aplikasi-pencatat-financial/releases?per_page=10';
-const FALLBACK_VERSION = '2.0.13';
-const FALLBACK_APK_NAME = 'catatanku-id-v2.0.13.apk';
-const FALLBACK_APK_URL =
-  'https://github.com/rulloficial1-notdev/aplikasi-pencatat-financial/releases/download/v2.0.13/catatanku-id-v2.0.13.apk';
+const FALLBACK_VERSION = APP_VERSION_NAME;
+const FALLBACK_APK_NAME = APP_APK_FILE_NAME;
+const FALLBACK_APK_URL = APP_APK_FALLBACK_URL;
 
 function parseSemverScore(raw: string): number {
   const match = raw.match(/v?(\d+)\.(\d+)\.(\d+)/i);
